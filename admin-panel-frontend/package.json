@@ -65,10 +65,10 @@
     "react-hook-form": "^7.51.5",
     "react-linkify": "^1.0.0-alpha",
     "react-phone-number-input": "^3.4.12",
-    "sharp": "^0.34.3",
+    "sharp": "^0.35.6",
     "tailwind-merge": "^2.3.0",
     "tailwindcss-animate": "^1.0.7",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^20",
@@ -91,6 +91,7 @@
       "react": "$react",
       "react-dom": "$react-dom"
     },
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "linkify-it": "5.0.2"
   }
 }

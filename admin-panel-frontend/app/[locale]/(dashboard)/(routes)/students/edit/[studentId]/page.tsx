@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 
 import { useTranslations } from "next-intl";
 import { useRouter } from "@/navigation";
-import { z } from "zod";
+import { z } from "zod/v3";
 import {
   Form,
   FormControl,

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "zod/v3";
 import { isValidPhoneNumber } from "react-phone-number-input";
 
 export const commonValidation = {

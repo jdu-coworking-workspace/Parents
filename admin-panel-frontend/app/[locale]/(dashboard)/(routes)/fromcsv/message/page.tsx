@@ -28,7 +28,7 @@ import {
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
 import { File as FileIcon, Info } from "lucide-react";
-import { z } from "zod";
+import { z } from "zod/v3";
 import { useForm } from "react-hook-form";
 import {
   Form,

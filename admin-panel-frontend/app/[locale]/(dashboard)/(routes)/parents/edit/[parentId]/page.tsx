@@ -3,7 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTranslations } from "next-intl";
-import { z } from "zod";
+import { z } from "zod/v3";
 import {
   Form,
   FormControl,
