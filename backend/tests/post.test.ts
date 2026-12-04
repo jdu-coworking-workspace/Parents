@@ -1,6 +1,15 @@
 import request from 'supertest';
 import createApp from '../src/createApp';
 
+jest.mock('../src/middlewares/auth', () => {
+    const actual = jest.requireActual('../src/middlewares/auth');
+    const { createMockVerifyToken } = require('./helpers/mockAuth');
+    return {
+        ...actual,
+        verifyToken: createMockVerifyToken(),
+    };
+});
+
 // Mock DB and S3 to avoid real infrastructure dependencies
 jest.mock('../src/utils/db-client', () => ({
     __esModule: true,
@@ -19,13 +28,11 @@ jest.mock('../src/utils/s3-client', () => ({
 
 describe('Post Module Logic Tests', () => {
     const app = createApp();
-    const testToken = '1'; // Used with x-test-auth bypass
 
     describe('POST /admin-panel/post/create', () => {
         test('Should accept valid base64 image', async () => {
             const res = await request(app)
                 .post('/admin-panel/post/create')
-                .set('x-test-auth', testToken)
                 .send({
                     title: 'Test Title',
                     description: 'Test Description',
@@ -43,7 +50,6 @@ describe('Post Module Logic Tests', () => {
         test('Should reject invalid image format with 400', async () => {
             const res = await request(app)
                 .post('/admin-panel/post/create')
-                .set('x-test-auth', testToken)
                 .send({
                     title: 'Test Title',
                     description: 'Test Description',
@@ -64,7 +70,6 @@ describe('Post Module Logic Tests', () => {
 
             const res = await request(app)
                 .post('/admin-panel/post/create')
-                .set('x-test-auth', testToken)
                 .send({
                     title: 'Multi Image Title',
                     description: 'Multi Image Description',
@@ -88,7 +93,6 @@ describe('Post Module Logic Tests', () => {
 
             const res = await request(app)
                 .post('/admin-panel/post/create')
-                .set('x-test-auth', testToken)
                 .send({
                     title: 'Too Many Images',
                     description: 'Too Many Images Description',
@@ -116,15 +120,12 @@ describe('Post Module Logic Tests', () => {
                 },
             ]);
 
-            const res = await request(app)
-                .put('/admin-panel/post/1')
-                .set('x-test-auth', testToken)
-                .send({
-                    title: 'Updated Title',
-                    description: 'Updated Description',
-                    priority: 'medium',
-                    image: '', // This should trigger removal
-                });
+            const res = await request(app).put('/admin-panel/post/1').send({
+                title: 'Updated Title',
+                description: 'Updated Description',
+                priority: 'medium',
+                image: '', // This should trigger removal
+            });
 
             expect(res.status).toBe(200);
             // Verify that execute was called with null for image
@@ -145,15 +146,12 @@ describe('Post Module Logic Tests', () => {
                 },
             ]);
 
-            const res = await request(app)
-                .put('/admin-panel/post/1')
-                .set('x-test-auth', testToken)
-                .send({
-                    title: 'Updated Title',
-                    description: 'Updated Description',
-                    priority: 'medium',
-                    image: 'same-image.png',
-                });
+            const res = await request(app).put('/admin-panel/post/1').send({
+                title: 'Updated Title',
+                description: 'Updated Description',
+                priority: 'medium',
+                image: 'same-image.png',
+            });
 
             expect(res.status).toBe(200);
             expect(DB.execute).toHaveBeenCalledWith(

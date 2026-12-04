@@ -1,4 +1,16 @@
 import { randomBytes } from 'crypto';
+import { config } from '../config';
+
+function assertMockAllowed(): void {
+    if (
+        process.env.NODE_ENV === 'production' ||
+        config.NODE_ENV === 'production'
+    ) {
+        throw new Error(
+            'FATAL: MockCognitoClient cannot be used in production.'
+        );
+    }
+}
 
 interface User {
     email: string;
@@ -39,6 +51,7 @@ function generateTempPassword(): string {
 
 export class MockCognitoClient {
     static async resendTemporaryPassword(identifier: string) {
+        assertMockAllowed();
         const user = mockDatabase.get(identifier);
 
         if (!user) {
@@ -63,6 +76,7 @@ export class MockCognitoClient {
         email: string,
         _phoneNumber: string
     ) {
+        assertMockAllowed();
         const existing = mockDatabase.get(identifier);
         if (existing) {
             return {
@@ -90,6 +104,7 @@ export class MockCognitoClient {
         email: string,
         _phoneNumber: string
     ) {
+        assertMockAllowed();
         const existing = mockDatabase.get(identifier);
         if (existing) {
             return {
@@ -115,6 +130,7 @@ export class MockCognitoClient {
         tempPassword: string,
         newPassword: string
     ) {
+        assertMockAllowed();
         const user = mockDatabase.get(identifier);
         if (!user) {
             const error = new Error('User not found') as Error & {
@@ -150,6 +166,7 @@ export class MockCognitoClient {
         identifier: string,
         newPassword: string
     ) {
+        assertMockAllowed();
         const user = mockDatabase.get(identifier);
         if (!user) {
             const error = new Error('User not found') as Error & {
@@ -170,14 +187,17 @@ export class MockCognitoClient {
     }
 
     static async checkUserVerificationStatus(_username: string) {
+        assertMockAllowed();
         return { phoneVerified: true, emailVerified: true };
     }
 
     static async verifyEmail(username: string) {
+        assertMockAllowed();
         console.log('Mock: Email verified for %s', username);
     }
 
     static async getUserStatus(username: string) {
+        assertMockAllowed();
         const user = mockDatabase.get(username);
         if (!user) {
             const error = new Error('User not found') as Error & {
@@ -191,6 +211,7 @@ export class MockCognitoClient {
     }
 
     static async setPermanentPassword(username: string, password: string) {
+        assertMockAllowed();
         const user = mockDatabase.get(username);
         if (!user) {
             const error = new Error('User not found') as Error & {
@@ -211,6 +232,7 @@ export class MockCognitoClient {
     }
 
     static async forgotPassword(identifier: string) {
+        assertMockAllowed();
         console.log('Mock: Forgot password initiated for %s', identifier); // Fixed: Use %s placeholder
 
         // Prevent prototype pollution via dangerous keys
@@ -260,6 +282,7 @@ export class MockCognitoClient {
         confirmationCode: string,
         newPassword: string
     ) {
+        assertMockAllowed();
         console.log(
             'Mock: Confirming forgot password for %s with code %s',
             identifier,
@@ -317,6 +340,7 @@ export class MockCognitoClient {
 
     // Update other methods to use Map instead of object access
     static async login(email: string, password: string) {
+        assertMockAllowed();
         const user = mockDatabase.get(email); // Use Map.get()
         if (!user || user.password !== password) {
             const error = new Error('Invalid email or password') as Error & {
@@ -335,6 +359,7 @@ export class MockCognitoClient {
     }
 
     static async refreshToken(refreshToken: string) {
+        assertMockAllowed();
         // Find user by refreshToken using Map iteration
         let foundUser: User | undefined;
         let foundKey: string | undefined;
@@ -359,6 +384,7 @@ export class MockCognitoClient {
     }
 
     static async accessToken(accessToken: string) {
+        assertMockAllowed();
         // Find user by accessToken using Map iteration
         let foundUser: User | undefined;
 

@@ -1,6 +1,15 @@
 import request from 'supertest';
 import createApp from '../src/createApp';
 
+jest.mock('../src/middlewares/auth', () => {
+    const actual = jest.requireActual('../src/middlewares/auth');
+    const { createMockVerifyToken } = require('./helpers/mockAuth');
+    return {
+        ...actual,
+        verifyToken: createMockVerifyToken(),
+    };
+});
+
 jest.mock('../src/utils/db-client', () => ({
     __esModule: true,
     default: {
@@ -37,9 +46,9 @@ describe('FAQ admin endpoints', () => {
     test('GET /admin-panel/faq/list filters by audience and school', async () => {
         DB.query.mockResolvedValueOnce([faqRow()]);
 
-        const res = await request(app)
-            .get('/admin-panel/faq/list?audience=parents')
-            .set('x-test-auth', '1');
+        const res = await request(app).get(
+            '/admin-panel/faq/list?audience=parents'
+        );
 
         expect(res.status).toBe(200);
         expect(res.body.faqs).toHaveLength(1);
@@ -50,9 +59,9 @@ describe('FAQ admin endpoints', () => {
     });
 
     test('GET /admin-panel/faq/list rejects invalid audience', async () => {
-        const res = await request(app)
-            .get('/admin-panel/faq/list?audience=teachers')
-            .set('x-test-auth', '1');
+        const res = await request(app).get(
+            '/admin-panel/faq/list?audience=teachers'
+        );
 
         expect(res.status).toBe(400);
         expect(res.body.error).toBe('invalid_audience');
@@ -68,7 +77,6 @@ describe('FAQ admin endpoints', () => {
 
         const res = await request(app)
             .post('/admin-panel/faq/create')
-            .set('x-test-auth', '1')
             .send({ question: '  Q?  ', answer: 'A.', audience: 'students' });
 
         expect(res.status).toBe(201);
@@ -87,7 +95,6 @@ describe('FAQ admin endpoints', () => {
     test('POST /admin-panel/faq/create validates body', async () => {
         const res = await request(app)
             .post('/admin-panel/faq/create')
-            .set('x-test-auth', '1')
             .send({ question: '', answer: 'A.', audience: 'parents' });
 
         expect(res.status).toBe(400);
@@ -100,7 +107,6 @@ describe('FAQ admin endpoints', () => {
 
         const res = await request(app)
             .put('/admin-panel/faq/5')
-            .set('x-test-auth', '1')
             .send({ question: 'Q?', answer: 'A.', audience: 'parents' });
 
         expect(res.status).toBe(404);
@@ -115,7 +121,6 @@ describe('FAQ admin endpoints', () => {
 
         const res = await request(app)
             .put('/admin-panel/faq/5')
-            .set('x-test-auth', '1')
             .send({ question: 'New?', answer: 'A.', audience: 'parents' });
 
         expect(res.status).toBe(200);
@@ -133,9 +138,7 @@ describe('FAQ admin endpoints', () => {
     test('DELETE /admin-panel/faq/:id deletes FAQ', async () => {
         DB.query.mockResolvedValueOnce([faqRow({ id: 5 })]);
 
-        const res = await request(app)
-            .delete('/admin-panel/faq/5')
-            .set('x-test-auth', '1');
+        const res = await request(app).delete('/admin-panel/faq/5');
 
         expect(res.status).toBe(200);
         expect(DB.execute).toHaveBeenCalledWith(
@@ -149,7 +152,6 @@ describe('FAQ admin endpoints', () => {
 
         const res = await request(app)
             .post('/admin-panel/faq/reorder')
-            .set('x-test-auth', '1')
             .send({ audience: 'parents', ids: [2] });
 
         expect(res.status).toBe(400);
@@ -167,7 +169,6 @@ describe('FAQ admin endpoints', () => {
 
         const res = await request(app)
             .post('/admin-panel/faq/reorder')
-            .set('x-test-auth', '1')
             .send({ audience: 'parents', ids: [2, 1] });
 
         expect(res.status).toBe(200);

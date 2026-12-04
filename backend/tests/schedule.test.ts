@@ -1,6 +1,15 @@
 import request from 'supertest';
 import createApp from '../src/createApp';
 
+jest.mock('../src/middlewares/auth', () => {
+    const actual = jest.requireActual('../src/middlewares/auth');
+    const { createMockVerifyToken } = require('./helpers/mockAuth');
+    return {
+        ...actual,
+        verifyToken: createMockVerifyToken(),
+    };
+});
+
 // Mock DB and S3 to avoid real infrastructure dependencies
 jest.mock('../src/utils/db-client', () => ({
     __esModule: true,
@@ -19,7 +28,6 @@ jest.mock('../src/utils/s3-client', () => ({
 
 describe('Scheduled Post Module Logic Tests', () => {
     const app = createApp();
-    const testToken = '1'; // Used with x-test-auth bypass
 
     beforeEach(() => {
         const DB = require('../src/utils/db-client').default;
@@ -35,18 +43,15 @@ describe('Scheduled Post Module Logic Tests', () => {
 
     describe('POST /admin-panel/schedule', () => {
         test('Should accept valid base64 image', async () => {
-            const res = await request(app)
-                .post('/admin-panel/schedule')
-                .set('x-test-auth', testToken)
-                .send({
-                    title: 'Scheduled Title',
-                    description: 'Scheduled Description',
-                    priority: 'high',
-                    students: [],
-                    groups: [],
-                    image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
-                    scheduled_at: '2026-01-30T10:00:00.000Z',
-                });
+            const res = await request(app).post('/admin-panel/schedule').send({
+                title: 'Scheduled Title',
+                description: 'Scheduled Description',
+                priority: 'high',
+                students: [],
+                groups: [],
+                image: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+                scheduled_at: '2026-01-30T10:00:00.000Z',
+            });
 
             expect(res.status).toBe(200);
             expect(res.body).toHaveProperty('post');
@@ -58,18 +63,15 @@ describe('Scheduled Post Module Logic Tests', () => {
 
         test('Should accept safe uploaded filename image', async () => {
             const safeName = `${'a'.repeat(64)}.png`;
-            const res = await request(app)
-                .post('/admin-panel/schedule')
-                .set('x-test-auth', testToken)
-                .send({
-                    title: 'Scheduled Title',
-                    description: 'Scheduled Description',
-                    priority: 'high',
-                    students: [],
-                    groups: [],
-                    image: safeName,
-                    scheduled_at: '2026-01-30T10:00:00.000Z',
-                });
+            const res = await request(app).post('/admin-panel/schedule').send({
+                title: 'Scheduled Title',
+                description: 'Scheduled Description',
+                priority: 'high',
+                students: [],
+                groups: [],
+                image: safeName,
+                scheduled_at: '2026-01-30T10:00:00.000Z',
+            });
 
             expect(res.status).toBe(200);
 
@@ -81,7 +83,6 @@ describe('Scheduled Post Module Logic Tests', () => {
             const safeName = `${'b'.repeat(64)}.webp`;
             const res = await request(app)
                 .post('/admin-panel/schedule')
-                .set('x-test-auth', testToken)
                 .send({
                     title: 'Scheduled Title',
                     description: 'Scheduled Description',
@@ -99,18 +100,15 @@ describe('Scheduled Post Module Logic Tests', () => {
         });
 
         test('Should reject invalid image format with 400', async () => {
-            const res = await request(app)
-                .post('/admin-panel/schedule')
-                .set('x-test-auth', testToken)
-                .send({
-                    title: 'Scheduled Title',
-                    description: 'Scheduled Description',
-                    priority: 'high',
-                    students: [],
-                    groups: [],
-                    image: 'not-a-base64-string',
-                    scheduled_at: '2026-01-30T10:00:00.000Z',
-                });
+            const res = await request(app).post('/admin-panel/schedule').send({
+                title: 'Scheduled Title',
+                description: 'Scheduled Description',
+                priority: 'high',
+                students: [],
+                groups: [],
+                image: 'not-a-base64-string',
+                scheduled_at: '2026-01-30T10:00:00.000Z',
+            });
 
             expect(res.status).toBe(400);
             expect(res.body.error).toBe('invalid_image_format');
@@ -127,16 +125,13 @@ describe('Scheduled Post Module Logic Tests', () => {
                 },
             ]);
 
-            const res = await request(app)
-                .put('/admin-panel/schedule/1')
-                .set('x-test-auth', testToken)
-                .send({
-                    title: 'Updated Title',
-                    description: 'Updated Description',
-                    priority: 'medium',
-                    scheduled_at: '2026-01-30T10:00:00.000Z',
-                    image: '',
-                });
+            const res = await request(app).put('/admin-panel/schedule/1').send({
+                title: 'Updated Title',
+                description: 'Updated Description',
+                priority: 'medium',
+                scheduled_at: '2026-01-30T10:00:00.000Z',
+                image: '',
+            });
 
             expect(res.status).toBe(200);
             expect(DB.execute).toHaveBeenCalledWith(
@@ -154,16 +149,13 @@ describe('Scheduled Post Module Logic Tests', () => {
                 },
             ]);
 
-            const res = await request(app)
-                .put('/admin-panel/schedule/1')
-                .set('x-test-auth', testToken)
-                .send({
-                    title: 'Updated Title',
-                    description: 'Updated Description',
-                    priority: 'medium',
-                    scheduled_at: '2026-01-30T10:00:00.000Z',
-                    image: 'same-image.png',
-                });
+            const res = await request(app).put('/admin-panel/schedule/1').send({
+                title: 'Updated Title',
+                description: 'Updated Description',
+                priority: 'medium',
+                scheduled_at: '2026-01-30T10:00:00.000Z',
+                image: 'same-image.png',
+            });
 
             expect(res.status).toBe(200);
             expect(DB.execute).toHaveBeenCalledWith(
@@ -181,16 +173,13 @@ describe('Scheduled Post Module Logic Tests', () => {
                 },
             ]);
 
-            const res = await request(app)
-                .put('/admin-panel/schedule/1')
-                .set('x-test-auth', testToken)
-                .send({
-                    title: 'Updated Title',
-                    description: 'Updated Description',
-                    priority: 'medium',
-                    scheduled_at: '2026-01-30T10:00:00.000Z',
-                    image: 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/vuUAAA=',
-                });
+            const res = await request(app).put('/admin-panel/schedule/1').send({
+                title: 'Updated Title',
+                description: 'Updated Description',
+                priority: 'medium',
+                scheduled_at: '2026-01-30T10:00:00.000Z',
+                image: 'data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEAAUAmJaQAA3AA/vuUAAA=',
+            });
 
             expect(res.status).toBe(200);
 
@@ -210,7 +199,6 @@ describe('Scheduled Post Module Logic Tests', () => {
             const safeName = `${'a'.repeat(64)}.png`;
             const res = await request(app)
                 .put('/admin-panel/schedule/1')
-                .set('x-test-auth', testToken)
                 .send({
                     title: 'Updated Title',
                     description: 'Updated Description',
