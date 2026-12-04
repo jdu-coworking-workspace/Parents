@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/form";
 import { useMakeZodI18nMap } from "@/lib/zodIntl";
 import { smsCreateSchema } from "@/lib/validationSchemas";
-import { z } from "zod/v3";
+import { z } from "zod";
 import { Input } from "@/components/ui/input";
 import React from "react";
 import { useForm } from "react-hook-form";

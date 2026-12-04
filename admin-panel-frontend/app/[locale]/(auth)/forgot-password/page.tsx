@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/form";
 import { useForm as useHookForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod/v3";
+import { z } from "zod";
 import { forgotPasswordSchema } from "@/lib/validationSchemas";
 import NewPasswordInput, {
   validateNewPassword,

@@ -34,7 +34,7 @@ import {
   SelectContent,
   SelectValue,
 } from "@/components/ui/select";
-import { z } from "zod/v3";
+import { z } from "zod";
 import { useForm } from "react-hook-form";
 import {
   Form,

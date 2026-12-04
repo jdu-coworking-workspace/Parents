@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { StudentTable } from "@/components/StudentTable";
 import Student from "@/types/student";
 import { useTranslations } from "next-intl";
-import { z } from "zod/v3";
+import { z } from "zod";
 import {
   Form,
   FormControl,

@@ -1,6 +1,6 @@
 import { useFormatter, useTranslations } from "next-intl";
-import type { ZodErrorMap } from "zod/v3";
-import { defaultErrorMap, ZodIssueCode, ZodParsedType } from "zod/v3";
+import type { ZodErrorMap } from "zod";
+import { defaultErrorMap, ZodIssueCode, ZodParsedType } from "zod";
 
 // Replacer used when stringifying values that may include bigint
 const jsonStringifyReplacer = (_: string, value: unknown): unknown => {
