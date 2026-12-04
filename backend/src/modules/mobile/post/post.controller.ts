@@ -101,7 +101,11 @@ export class MobilePostModuleController implements IController {
                 return res.status(404).json(post).end();
             }
 
-            await mobilePostService.markPostViewedByPostId(post_id);
+            await mobilePostService.markPostViewedByPostId({
+                postId: post_id,
+                parentId: req.user.id,
+                studentId: student_id,
+            });
 
             // [POLL]
             await pollService.attachToRows(post, {
