@@ -695,10 +695,40 @@ export class PostRepository {
     /**
      * Find group by ID
      */
-    async findGroupById(groupId: number): Promise<any> {
+    /**
+     * Return only the student IDs that belong to the given school
+     */
+    async filterStudentIdsBySchool(
+        studentIds: number[],
+        schoolId: number
+    ): Promise<number[]> {
+        if (studentIds.length === 0) return [];
         const rows = (await DB.query(
-            'SELECT id, name FROM StudentGroup WHERE id = ?',
-            [groupId]
+            'SELECT id FROM Student WHERE id IN (:ids) AND school_id = :school_id',
+            { ids: studentIds, school_id: schoolId }
+        )) as any[];
+        return rows.map((r: any) => Number(r.id));
+    }
+
+    /**
+     * Return only the group IDs that belong to the given school
+     */
+    async filterGroupIdsBySchool(
+        groupIds: number[],
+        schoolId: number
+    ): Promise<number[]> {
+        if (groupIds.length === 0) return [];
+        const rows = (await DB.query(
+            'SELECT id FROM StudentGroup WHERE id IN (:ids) AND school_id = :school_id',
+            { ids: groupIds, school_id: schoolId }
+        )) as any[];
+        return rows.map((r: any) => Number(r.id));
+    }
+
+    async findGroupById(groupId: number, schoolId: number): Promise<any> {
+        const rows = (await DB.query(
+            'SELECT id, name FROM StudentGroup WHERE id = ? AND school_id = ?',
+            [groupId, schoolId]
         )) as any[];
 
         return rows[0] || null;
@@ -710,11 +740,12 @@ export class PostRepository {
     async findGroupStudentWithParents(
         postId: number,
         groupId: number,
-        studentId: number
+        studentId: number,
+        schoolId: number
     ): Promise<any> {
         const groupRows = (await DB.query(
-            'SELECT id, name FROM StudentGroup WHERE id = ?',
-            [groupId]
+            'SELECT id, name FROM StudentGroup WHERE id = ? AND school_id = ?',
+            [groupId, schoolId]
         )) as any[];
 
         if (groupRows.length === 0) {

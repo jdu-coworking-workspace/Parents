@@ -95,8 +95,12 @@ export class MobilePostService {
         await mobilePostRepository.markViewedByIds(posts.map((p: any) => p.id));
     }
 
-    async markPostViewedByPostId(postId: string): Promise<void> {
-        await mobilePostRepository.markViewedForPostId(postId);
+    async markPostViewedByPostId(params: {
+        postId: string;
+        parentId: number;
+        studentId: number;
+    }): Promise<void> {
+        await mobilePostRepository.markViewedForPostId(params);
     }
 }
 

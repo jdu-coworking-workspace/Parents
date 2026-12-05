@@ -184,12 +184,29 @@ export class MobilePostRepository {
         );
     }
 
-    async markViewedForPostId(postId: string): Promise<void> {
+    /**
+     * Mark the calling parent's PostParent row(s) for a Post as viewed.
+     * `postId` is Post.id (not PostParent.id), so the row must be resolved
+     * through PostStudent and scoped to this parent and student.
+     */
+    async markViewedForPostId(params: {
+        postId: string;
+        parentId: number;
+        studentId: number;
+    }): Promise<void> {
         await DB.execute(
-            `UPDATE PostParent
-             SET viewed_at = NOW()
-             WHERE id = :post_id;`,
-            { post_id: postId }
+            `UPDATE PostParent AS pp
+                 INNER JOIN PostStudent AS ps ON ps.id = pp.post_student_id
+             SET pp.viewed_at = NOW()
+             WHERE ps.post_id = :post_id
+               AND ps.student_id = :student_id
+               AND pp.parent_id = :parent_id
+               AND pp.viewed_at IS NULL;`,
+            {
+                post_id: params.postId,
+                student_id: params.studentId,
+                parent_id: params.parentId,
+            }
         );
     }
 
