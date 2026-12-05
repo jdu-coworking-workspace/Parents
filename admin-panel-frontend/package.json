@@ -54,6 +54,7 @@
     "gray-matter": "^4.0.3",
     "html-react-parser": "^5.2.1",
     "input-otp": "^1.4.2",
+    "linkify-it": "^5.0.2",
     "lucide-react": "^0.379.0",
     "next": "^16.5.0",
     "next-auth": "^5.0.0-beta.30",
@@ -63,18 +64,18 @@
     "react-day-picker": "^8.10.1",
     "react-dom": "^18",
     "react-hook-form": "^7.51.5",
-    "react-linkify": "^1.0.0-alpha",
     "react-phone-number-input": "^3.4.12",
     "sharp": "^0.35.6",
     "tailwind-merge": "^2.3.0",
     "tailwindcss-animate": "^1.0.7",
+    "tlds": "^1.261.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@types/linkify-it": "^5.0.0",
     "@types/node": "^20",
     "@types/react": "^18",
     "@types/react-dom": "^18",
-    "@types/react-linkify": "^1.0.4",
     "@typescript-eslint/eslint-plugin": "^8.55.0",
     "@typescript-eslint/parser": "^8.55.0",
     "eslint": "^9.39.2",
@@ -91,7 +92,9 @@
       "react": "$react",
       "react-dom": "$react-dom"
     },
-    "cross-spawn": "7.1.2",
-    "linkify-it": "5.0.2"
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.6"
+    },
+    "cross-spawn": "7.1.2"
   }
 }
