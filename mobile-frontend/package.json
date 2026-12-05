@@ -89,7 +89,8 @@
   "overrides": {
     "@rneui/themed": {
       "@rneui/base": "4.0.0-rc.8"
-    }
+    },
+    "cross-spawn": "7.1.2"
   },
   "expo": {
     "doctor": {

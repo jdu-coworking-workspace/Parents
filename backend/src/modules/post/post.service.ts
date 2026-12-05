@@ -43,8 +43,22 @@ async function getAllDescendantGroupIds(
         return [];
     }
 
-    const allGroupIds = new Set<number>(initialGroupIds);
-    let currentIds = [...initialGroupIds];
+    // Only start from groups that belong to this school; IDs from other
+    // schools are dropped so their members can never become recipients.
+    const ownGroups = (await DB.query(
+        `SELECT id FROM StudentGroup WHERE id IN (:ids) AND school_id = :school_id`,
+        { ids: initialGroupIds, school_id: schoolId }
+    )) as any[];
+    const ownGroupIds = ownGroups
+        .map((g: any) => parseInt(g.id))
+        .filter((id: number) => !isNaN(id));
+
+    if (ownGroupIds.length === 0) {
+        return [];
+    }
+
+    const allGroupIds = new Set<number>(ownGroupIds);
+    let currentIds = [...ownGroupIds];
 
     while (currentIds.length > 0) {
         const childGroups = (await DB.query(
@@ -136,8 +150,8 @@ export class PostService {
         // Link individual students
         if (students && Array.isArray(students) && students.length > 0) {
             const studentList = (await DB.query(
-                `SELECT st.id FROM Student AS st WHERE st.id IN (:students)`,
-                { students }
+                `SELECT st.id FROM Student AS st WHERE st.id IN (:students) AND st.school_id = :school_id`,
+                { students, school_id: schoolId }
             )) as { id: number }[];
 
             if (studentList.length > 0) {
@@ -541,6 +555,21 @@ export class PostService {
     // ==================== View Operations ====================
 
     /**
+     * Ensure the post exists and belongs to the admin's school.
+     * Every post sub-resource (students, groups, parents, push) is reached
+     * through the post, so this single check prevents cross-school access.
+     */
+    private async assertPostInSchool(
+        postId: number,
+        schoolId: number
+    ): Promise<void> {
+        const post = await postRepository.findById(postId, schoolId);
+        if (!post) {
+            throw new ApiError(404, 'post_not_found');
+        }
+    }
+
+    /**
      * Get students for a post with pagination
      */
     async getPostStudents(
@@ -549,12 +578,13 @@ export class PostService {
         filters: {
             email?: string;
             student_number?: string;
-        }
+        },
+        schoolId: number
     ) {
         const perPage = 10;
 
-        // Verify post exists
-        // Verify post exists
+        await this.assertPostInSchool(postId, schoolId);
+
         const { students, total } = await postRepository.findStudentsForPost(
             postId,
             page,
@@ -609,7 +639,13 @@ export class PostService {
     /**
      * Get student parents for a post
      */
-    async getPostStudentParents(postId: number, studentId: number) {
+    async getPostStudentParents(
+        postId: number,
+        studentId: number,
+        schoolId: number
+    ) {
+        await this.assertPostInSchool(postId, schoolId);
+
         const result = await postRepository.findStudentWithParentsByPostStudent(
             postId,
             studentId
@@ -631,9 +667,12 @@ export class PostService {
     async getPostGroups(
         postId: number,
         page: number,
-        filters: { name?: string }
+        filters: { name?: string },
+        schoolId: number
     ) {
         const perPage = 10;
+
+        await this.assertPostInSchool(postId, schoolId);
 
         // Get groups with pagination
         const { groups, total } = await postRepository.findGroupsForPost(
@@ -668,12 +707,15 @@ export class PostService {
         postId: number,
         groupId: number,
         page: number,
-        filters: { email?: string; student_number?: string }
+        filters: { email?: string; student_number?: string },
+        schoolId: number
     ) {
         const perPage = 10;
 
-        // Verify group exists
-        const group = await postRepository.findGroupById(groupId);
+        await this.assertPostInSchool(postId, schoolId);
+
+        // Verify group exists in this school
+        const group = await postRepository.findGroupById(groupId, schoolId);
         if (!group) {
             throw new ApiError(404, 'Group not found');
         }
@@ -738,12 +780,16 @@ export class PostService {
     async getGroupStudentParent(
         postId: number,
         groupId: number,
-        studentId: number
+        studentId: number,
+        schoolId: number
     ) {
+        await this.assertPostInSchool(postId, schoolId);
+
         const result = await postRepository.findGroupStudentWithParents(
             postId,
             groupId,
-            studentId
+            studentId,
+            schoolId
         );
 
         if (!result) {
@@ -758,9 +804,11 @@ export class PostService {
     /**
      * Retry push notification for a group
      */
-    async retryGroupPush(postId: number, groupId: number) {
-        // Verify group exists
-        const group = await postRepository.findGroupById(groupId);
+    async retryGroupPush(postId: number, groupId: number, schoolId: number) {
+        await this.assertPostInSchool(postId, schoolId);
+
+        // Verify group exists in this school
+        const group = await postRepository.findGroupById(groupId, schoolId);
         if (!group) {
             throw new ApiError(404, 'Group not found');
         }
@@ -773,7 +821,13 @@ export class PostService {
     /**
      * Retry push notification for a student
      */
-    async retryStudentPush(postId: number, studentId: number) {
+    async retryStudentPush(
+        postId: number,
+        studentId: number,
+        schoolId: number
+    ) {
+        await this.assertPostInSchool(postId, schoolId);
+
         await postRepository.resetStudentPushNotifications(postId, studentId);
 
         return { message: 'notificationReSent' };
@@ -782,7 +836,9 @@ export class PostService {
     /**
      * Retry push notification for a parent
      */
-    async retryParentPush(postId: number, parentId: number) {
+    async retryParentPush(postId: number, parentId: number, schoolId: number) {
+        await this.assertPostInSchool(postId, schoolId);
+
         await postRepository.resetParentPushNotification(postId, parentId);
 
         return { message: 'notificationReSent' };
@@ -808,6 +864,16 @@ export class PostService {
             throw new ApiError(403, 'Forbidden');
         }
 
+        // Keep only recipients that belong to this school
+        const ownStudentIds = await postRepository.filterStudentIdsBySchool(
+            studentIds,
+            schoolId
+        );
+        const ownGroupIds = await postRepository.filterGroupIdsBySchool(
+            groupIds,
+            schoolId
+        );
+
         try {
             // Start transaction
             await DB.query('START TRANSACTION');
@@ -818,7 +884,7 @@ export class PostService {
 
             // Get all student IDs from groups (including descendants)
             const allGroupStudentIds: Set<number> = new Set();
-            for (const groupId of groupIds) {
+            for (const groupId of ownGroupIds) {
                 const descendantGroupIds = await getAllDescendantGroupIds(
                     [groupId],
                     schoolId
@@ -839,12 +905,12 @@ export class PostService {
 
             // Combine individual students with group students
             const allStudentIds = [
-                ...new Set([...studentIds, ...allGroupStudentIds]),
+                ...new Set([...ownStudentIds, ...allGroupStudentIds]),
             ];
 
             // Insert new relationships
             await postRepository.insertPostStudents(postId, allStudentIds);
-            await postRepository.insertPostGroups(postId, groupIds);
+            await postRepository.insertPostGroups(postId, ownGroupIds);
 
             // Rebuild post parents only for parent audience
             if (post.audience === 'parents') {

@@ -56,5 +56,10 @@
         "ts-jest": "^29.2.6",
         "tsx": "^4.20.3",
         "typescript": "^5.4.5"
+    },
+    "overrides": {
+        "handlebars": "4.7.10",
+        "proxy-addr": "2.0.8",
+        "cross-spawn": "7.1.2"
     }
 }
