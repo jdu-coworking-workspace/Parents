@@ -28,8 +28,8 @@
         "express-rate-limit": "^8.0.1",
         "iconv-lite": "^0.6.3",
         "luxon": "^3.6.1",
-        "morgan": "^1.10.0",
-        "multer": "^2.0.2",
+        "morgan": "^1.12.1",
+        "multer": "^2.5.0",
         "mysql2": "^3.9.6",
         "node-cron": "^4.0.7",
         "serverless-http": "^3.2.0"
@@ -60,6 +60,7 @@
     "overrides": {
         "handlebars": "4.7.10",
         "proxy-addr": "2.0.8",
-        "cross-spawn": "7.1.2"
+        "cross-spawn": "7.1.2",
+        "qs": "6.17.1"
     }
 }
