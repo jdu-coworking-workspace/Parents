@@ -3,6 +3,7 @@ import { ScheduleService } from './schedule.service';
 import { ExtendedRequest } from '../../middlewares/auth';
 import {
     isValidAudience,
+    isValidArrayId,
     isValidId,
     isValidPriority,
 } from '../../utils/validate';
@@ -65,6 +66,16 @@ export class ScheduleController {
             if (req.body?.poll != null) {
                 throw new ApiError(400, 'poll_cannot_be_scheduled');
             }
+            if (
+                !req.body ||
+                typeof req.body !== 'object' ||
+                Array.isArray(req.body) ||
+                !isValidArrayId(req.body.students) ||
+                !isValidArrayId(req.body.groups)
+            ) {
+                throw new ApiError(400, 'invalid_receiver_ids');
+            }
+
             const result = await this.service.createScheduledPost(
                 req.body,
                 req.user.id,
@@ -197,6 +208,17 @@ export class ScheduleController {
 
             if (!postId || !isValidId(postId)) {
                 throw new ApiError(400, 'invalid_or_missing_post_id');
+            }
+
+            const { students, groups } = req.body ?? {};
+            if (
+                !req.body ||
+                typeof req.body !== 'object' ||
+                Array.isArray(req.body) ||
+                (students !== undefined && !isValidArrayId(students)) ||
+                (groups !== undefined && !isValidArrayId(groups))
+            ) {
+                throw new ApiError(400, 'invalid_receiver_ids');
             }
 
             const result = await this.service.updateScheduledPostReceivers(

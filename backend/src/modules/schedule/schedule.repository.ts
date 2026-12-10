@@ -35,7 +35,7 @@ export class ScheduleRepository {
         students: number[],
         groups: number[]
     ): Promise<void> {
-        const values: any[] = [];
+        const values: Array<[number, number | null, number | null]> = [];
 
         students.forEach(student_id => {
             values.push([scheduledPostId, null, student_id]);
@@ -47,14 +47,12 @@ export class ScheduleRepository {
 
         if (values.length === 0) return;
 
-        const updatedValues = values
-            .map(value => `(${value[0]}, ${value[1]}, ${value[2]})`)
-            .join(', ');
+        const placeholders = values.map(() => '(?, ?, ?)').join(', ');
 
-        await DB.query(`
+        await DB.execute(`
             INSERT INTO scheduledPostRecievers (scheduled_post_id, group_id, student_id)
-            VALUES ${updatedValues}
-        `);
+            VALUES ${placeholders}
+        `, values.flat());
     }
 
     async findWithPagination(filters: {
