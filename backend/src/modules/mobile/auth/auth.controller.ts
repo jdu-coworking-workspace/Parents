@@ -6,9 +6,8 @@ import { verifyToken, ExtendedRequest } from '../../../middlewares/mobileAuth';
 import { Parent, Student } from '../../../utils/cognito-client';
 import DB from '../../../utils/db-client';
 import {
-    deleteForgotPasswordSession,
-    getForgotPasswordSession,
-    setForgotPasswordSession,
+    consumeResetToken,
+    issueResetToken,
 } from '../../../utils/forgot-password-session-store';
 import { IController } from '../../../utils/icontroller';
 import { MockCognitoClient } from '../../../utils/mock-cognito-client';
@@ -623,25 +622,22 @@ class MobileAuthModuleController implements IController {
                 ? phone_number
                 : `+${phone_number}`;
 
-            const result = await this.cognitoClient.verifyForgotPasswordCode(
+            await this.cognitoClient.verifyForgotPasswordCode(
                 fullPhoneNumber,
                 verification_code
             );
 
-            const forgotPasswordSession = await setForgotPasswordSession(
-                fullPhoneNumber,
-                {
-                    token: result.resetToken,
-                    expiresAt: Date.now() + 10 * 60 * 1000,
-                }
-            );
+            const resetToken = await issueResetToken({
+                identifier: fullPhoneNumber,
+                userType: 'parent',
+            });
 
             return res
                 .status(200)
                 .json({
                     message_key: 'verificationCodeVerified',
                     message: 'Verification code verified successfully',
-                    reset_token: forgotPasswordSession.token,
+                    reset_token: resetToken,
                 })
                 .end();
         } catch (e: any) {
@@ -673,14 +669,17 @@ class MobileAuthModuleController implements IController {
                 ? phone_number
                 : `+${phone_number}`;
 
-            const stored = await getForgotPasswordSession(
+            this.assertStrongPassword(new_password);
+
+            // Verifies signature + expiry and marks the token as used (one-time)
+            const consumed = await consumeResetToken(
+                reset_token,
                 fullPhoneNumber,
-                reset_token
+                'parent'
             );
 
-            // Token mavjudligi, muddati va qiymati tekshirilmoqda
-            if (!stored || stored.expiresAt <= Date.now()) {
-                await deleteForgotPasswordSession(fullPhoneNumber);
+            if (!consumed.ok) {
+                console.warn('Reset token rejected:', consumed.reason);
                 throw new ApiError(
                     401,
                     'OTP not verified or verification session expired'
@@ -692,9 +691,6 @@ class MobileAuthModuleController implements IController {
                     fullPhoneNumber,
                     new_password
                 );
-
-            // Muvaffaqiyatli bo'lgandan keyin o'chirish
-            await deleteForgotPasswordSession(fullPhoneNumber);
 
             return res.status(200).json({ message: result.message }).end();
         } catch (e: any) {
@@ -717,6 +713,25 @@ class MobileAuthModuleController implements IController {
 
     private normalizeEmail(email: string): string {
         return email.trim().toLowerCase();
+    }
+
+    // Cognito rejects weak passwords AFTER the one-time token is consumed.
+    // Validate here first so a typo in the password does not burn the token.
+    private assertStrongPassword(password: unknown): void {
+        if (
+            typeof password !== 'string' ||
+            password.length < 8 ||
+            !/[0-9]/.test(password) ||
+            !/[a-z]/.test(password) ||
+            !/[A-Z]/.test(password) ||
+            !/[^A-Za-z0-9]/.test(password)
+        ) {
+            throw new ApiError(
+                400,
+                'Password must contain at least 8 characters, 1 number, 1 special character, 1 uppercase, 1 lowercase',
+                'passwordRequirementsNotMet'
+            );
+        }
     }
 
     deviceToken = async (
@@ -1383,21 +1398,18 @@ class MobileAuthModuleController implements IController {
                 );
             }
 
-            const forgotPasswordSession = await setForgotPasswordSession(
-                normalizedEmail,
-                {
-                    token: '',
-                    verificationCode: normalizedCode,
-                    expiresAt: Date.now() + 10 * 60 * 1000,
-                }
-            );
+            const resetToken = await issueResetToken({
+                identifier: normalizedEmail,
+                userType: 'student',
+                verificationCode: normalizedCode,
+            });
 
             return res
                 .status(200)
                 .json({
                     message_key: 'verificationCodeVerified',
                     message: 'Verification code verified successfully',
-                    reset_token: forgotPasswordSession.token,
+                    reset_token: resetToken,
                 })
                 .end();
         } catch (e: any) {
@@ -1437,17 +1449,20 @@ class MobileAuthModuleController implements IController {
             }
 
             const normalizedEmail = this.normalizeEmail(email);
-            const stored = await getForgotPasswordSession(
+            this.assertStrongPassword(new_password);
+
+            // Verifies signature + expiry and marks the token as used (one-time)
+            const consumed = await consumeResetToken(
+                reset_token,
                 normalizedEmail,
-                reset_token
+                'student'
             );
 
-            if (
-                !stored ||
-                stored.expiresAt <= Date.now() ||
-                !stored.verificationCode
-            ) {
-                await deleteForgotPasswordSession(normalizedEmail);
+            if (!consumed.ok || !consumed.payload.verificationCode) {
+                console.warn(
+                    'Reset token rejected:',
+                    consumed.ok ? 'missing_code' : consumed.reason
+                );
                 throw new ApiError(
                     401,
                     'OTP not verified or verification session expired',
@@ -1459,11 +1474,9 @@ class MobileAuthModuleController implements IController {
             const result =
                 await this.studentCognitoClient.confirmForgotPassword(
                     normalizedEmail,
-                    stored.verificationCode,
+                    consumed.payload.verificationCode,
                     new_password
                 );
-
-            await deleteForgotPasswordSession(normalizedEmail);
 
             return res.status(200).json({ message: result.message }).end();
         } catch (e: any) {
