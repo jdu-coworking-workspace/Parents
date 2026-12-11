@@ -41,6 +41,9 @@ interface Config {
     STUDENT_POOL_ID: string;
     STUDENT_CLIENT_ID: string;
 
+    // Password reset tokens
+    FORGOT_PASSWORD_RESET_TOKEN_SECRET: string;
+
     // Database
     DB_HOST: string;
     DB_PORT?: number;
@@ -127,6 +130,36 @@ function getEnvAsBool(key: string, defaultValue: boolean = false): boolean {
     );
 }
 
+const MIN_RESET_TOKEN_SECRET_LENGTH = 32;
+
+function getResetTokenSecret(): string {
+    const secret = getEnv('FORGOT_PASSWORD_RESET_TOKEN_SECRET').trim();
+    if (secret.length < MIN_RESET_TOKEN_SECRET_LENGTH) {
+        throw new Error(
+            `FORGOT_PASSWORD_RESET_TOKEN_SECRET must be at least ${MIN_RESET_TOKEN_SECRET_LENGTH} characters long.`
+        );
+    }
+    return secret;
+}
+
+export function validateResetTokenSecret(cfg: Config): void {
+    // Secret boshqa kalitlar bilan bir xil bo'lmasligi kerak
+    const otherValues = [
+        cfg.SECRET_ACCESS_KEY,
+        cfg.BUCKET_SECRET_ACCESS_KEY,
+        cfg.ACCESS_KEY,
+        cfg.DB_PASSWORD,
+        cfg.STUDENT_CLIENT_ID,
+        cfg.PARENT_CLIENT_ID,
+        cfg.ADMIN_CLIENT_ID,
+    ];
+    if (otherValues.includes(cfg.FORGOT_PASSWORD_RESET_TOKEN_SECRET)) {
+        throw new Error(
+            'FATAL: FORGOT_PASSWORD_RESET_TOKEN_SECRET must be a dedicated secret and must not reuse other credentials.'
+        );
+    }
+}
+
 export function validateProductionConfig(cfg: Config): void {
     if (cfg.NODE_ENV === 'production' && cfg.USE_MOCK_COGNITO) {
         throw new Error(
@@ -173,6 +206,9 @@ export const config: Config = {
     STUDENT_POOL_ID: getEnv('STUDENT_POOL_ID'),
     STUDENT_CLIENT_ID: getEnv('STUDENT_CLIENT_ID'),
 
+    // Password reset tokens
+    FORGOT_PASSWORD_RESET_TOKEN_SECRET: getResetTokenSecret(),
+
     // Database
     DB_HOST: getEnv('DB_HOST'),
     DB_PORT: getEnvAsInt('DB_PORT', 3306),
@@ -183,6 +219,7 @@ export const config: Config = {
 };
 
 validateProductionConfig(config);
+validateResetTokenSecret(config);
 
 // Helper for logging config (masks sensitive values)
 export function getConfigSummary(): Record<string, string | number | boolean> {
@@ -215,5 +252,6 @@ export function getConfigSummary(): Record<string, string | number | boolean> {
         ADMIN_CLIENT_ID: '***',
         STUDENT_POOL_ID: '***',
         STUDENT_CLIENT_ID: '***',
+        FORGOT_PASSWORD_RESET_TOKEN_SECRET: '***',
     };
 }

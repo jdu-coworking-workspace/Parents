@@ -309,6 +309,22 @@ CREATE TABLE
     CONSTRAINT `Faq_ibfk_2` FOREIGN KEY (`admin_id`) REFERENCES `Admin` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
   ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
+-- Create PasswordResetToken table (one-time password reset tokens)
+CREATE TABLE
+  `PasswordResetToken` (
+    `id` bigint NOT NULL AUTO_INCREMENT,
+    `token_hash` char(64) NOT NULL,
+    `identifier` varchar(255) NOT NULL,
+    `user_type` enum ('parent', 'student') NOT NULL,
+    `expires_at` datetime NOT NULL,
+    `used_at` datetime DEFAULT NULL,
+    `created_at` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`id`),
+    UNIQUE KEY `uq_passwordresettoken_token_hash` (`token_hash`),
+    KEY `idx_passwordresettoken_identifier` (`user_type`, `identifier`),
+    KEY `idx_passwordresettoken_expires_at` (`expires_at`)
+  ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
+
 -- Insert sample data
 INSERT INTO
   `School` (`id`, `name`, `contact_email`)

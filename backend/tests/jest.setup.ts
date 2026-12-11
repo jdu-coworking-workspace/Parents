@@ -32,6 +32,10 @@ process.env.ADMIN_CLIENT_ID = 'test-admin-client';
 process.env.STUDENT_POOL_ID = 'test-student-pool';
 process.env.STUDENT_CLIENT_ID = 'test-student-client';
 
+// Password reset tokens (dedicated secret, min 32 chars, must differ from other credentials)
+process.env.FORGOT_PASSWORD_RESET_TOKEN_SECRET =
+    'test-only-reset-token-secret-0123456789abcdef';
+
 // Database (not used by smoke tests but required by config validation)
 process.env.DB_HOST = 'localhost';
 process.env.DB_USER = 'test';
