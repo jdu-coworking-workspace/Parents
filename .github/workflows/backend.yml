@@ -60,6 +60,7 @@ jobs:
           PARENT_POOL_ID=p PARENT_CLIENT_ID=pc ADMIN_POOL_ID=a ADMIN_CLIENT_ID=ac \
           STUDENT_POOL_ID=s STUDENT_CLIENT_ID=sc \
           DB_HOST=localhost DB_USER=ci DB_PASSWORD=ci DB_NAME=ci \
+          FORGOT_PASSWORD_RESET_TOKEN_SECRET=ci-forgot-password-reset-token-secret-value \
           node -e "const { config } = require('./dist/config'); if (config.NODE_ENV !== 'production' || config.USE_MOCK_COGNITO !== false) process.exit(1);"
           if PORT=3001 FRONTEND_URL=https://example.com BACKEND_URL=https://api.example.com PER_PAGE=10 \
             SERVICE_REGION=us-east-1 ACCESS_KEY=ci SECRET_ACCESS_KEY=ci \
@@ -68,6 +69,7 @@ jobs:
             PARENT_POOL_ID=p PARENT_CLIENT_ID=pc ADMIN_POOL_ID=a ADMIN_CLIENT_ID=ac \
             STUDENT_POOL_ID=s STUDENT_CLIENT_ID=sc \
             DB_HOST=localhost DB_USER=ci DB_PASSWORD=ci DB_NAME=ci \
+            FORGOT_PASSWORD_RESET_TOKEN_SECRET=ci-forgot-password-reset-token-secret-value \
             USE_MOCK_COGNITO=true node -e "require('./dist/config')" 2>/dev/null; then
             echo "ERROR: Production config guard failed to reject USE_MOCK_COGNITO=true"
             exit 1
