@@ -474,7 +474,10 @@ class ParentService {
         params: ResendPasswordRequest
     ): Promise<ResendPasswordResponse> {
         // Find parent
-        const parent = await parentRepository.findForResend(params.parentId);
+        const parent = await parentRepository.findForResend(
+            params.parentId,
+            params.schoolId
+        );
 
         if (!parent) {
             throw ApiError.notFound('parent_not_found');
@@ -513,8 +516,10 @@ class ParentService {
         params: BulkResendPasswordRequest
     ): Promise<BulkResendPasswordResponse> {
         // Find parents
+        // Only parents of the admin's own school are returned
         const parents = await parentRepository.findForBulkResend(
-            params.parentIds
+            params.parentIds,
+            params.schoolId
         );
 
         if (parents.length === 0) {
