@@ -3,9 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --webpack",
-    "build": "next build",
-    "start": "next start",
+    "dev": "node ./scripts/next-from-realpath.mjs dev --webpack",
+    "build": "node ./scripts/next-from-realpath.mjs build",
+    "start": "node ./scripts/next-from-realpath.mjs start",
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix",
     "format": "prettier --write .",
@@ -54,8 +54,9 @@
     "gray-matter": "^4.0.3",
     "html-react-parser": "^5.2.1",
     "input-otp": "^1.4.2",
+    "linkify-it": "^5.0.2",
     "lucide-react": "^0.379.0",
-    "next": "^16.1.6",
+    "next": "^16.5.0",
     "next-auth": "^5.0.0-beta.30",
     "next-intl": "^4.8.2",
     "next-themes": "^0.3.0",
@@ -63,22 +64,22 @@
     "react-day-picker": "^8.10.1",
     "react-dom": "^18",
     "react-hook-form": "^7.51.5",
-    "react-linkify": "^1.0.0-alpha",
     "react-phone-number-input": "^3.4.12",
-    "sharp": "^0.34.3",
+    "sharp": "^0.35.6",
     "tailwind-merge": "^2.3.0",
     "tailwindcss-animate": "^1.0.7",
-    "zod": "^3.23.8"
+    "tlds": "^1.261.0",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
+    "@types/linkify-it": "^5.0.0",
     "@types/node": "^20",
     "@types/react": "^18",
     "@types/react-dom": "^18",
-    "@types/react-linkify": "^1.0.4",
     "@typescript-eslint/eslint-plugin": "^8.55.0",
     "@typescript-eslint/parser": "^8.55.0",
     "eslint": "^9.39.2",
-    "eslint-config-next": "^16.1.6",
+    "eslint-config-next": "^16.5.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-prettier": "^5.5.4",
     "postcss": "^8",
@@ -90,6 +91,10 @@
     "@mdx-js/react": {
       "react": "$react",
       "react-dom": "$react-dom"
-    }
+    },
+    "@tailwindcss/typography": {
+      "postcss-selector-parser": "^6.1.6"
+    },
+    "cross-spawn": "7.1.2"
   }
 }

@@ -79,19 +79,67 @@ function getEnvAsInt(key: string, defaultValue?: number): number {
     return parsed;
 }
 
+const VALID_NODE_ENVS = ['development', 'test', 'production'] as const;
+
+export function isLambdaRuntime(): boolean {
+    return Boolean(
+        process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.AWS_EXECUTION_ENV
+    );
+}
+
+function parseNodeEnv(): Config['NODE_ENV'] {
+    const raw = process.env.NODE_ENV;
+    if (raw === undefined) {
+        if (isLambdaRuntime()) {
+            throw new Error(
+                'NODE_ENV must be explicitly set to "production" in AWS Lambda runtime.'
+            );
+        }
+        return 'development';
+    }
+    if (!VALID_NODE_ENVS.includes(raw as Config['NODE_ENV'])) {
+        throw new Error(
+            `Invalid NODE_ENV="${raw}". Expected one of: ${VALID_NODE_ENVS.join(', ')}.`
+        );
+    }
+    if (isLambdaRuntime() && raw !== 'production') {
+        throw new Error(
+            `Unsafe NODE_ENV="${raw}" in AWS Lambda runtime. Expected "production".`
+        );
+    }
+    return raw as Config['NODE_ENV'];
+}
+
 function getEnvAsBool(key: string, defaultValue: boolean = false): boolean {
     const raw = process.env[key];
     if (raw === undefined) {
         return defaultValue;
     }
-    return raw === 'true' || raw === '1';
+    const normalized = raw.trim().toLowerCase();
+    if (normalized === 'true' || normalized === '1') {
+        return true;
+    }
+    if (normalized === 'false' || normalized === '0') {
+        return false;
+    }
+    throw new Error(
+        `Environment variable ${key}="${raw}" is not a valid boolean.`
+    );
+}
+
+export function validateProductionConfig(cfg: Config): void {
+    if (cfg.NODE_ENV === 'production' && cfg.USE_MOCK_COGNITO) {
+        throw new Error(
+            'FATAL: USE_MOCK_COGNITO=true is forbidden when NODE_ENV=production.'
+        );
+    }
 }
 
 // Load and validate all config at startup
 export const config: Config = {
     // Server
     PORT: getEnvAsInt('PORT', 3001),
-    NODE_ENV: getEnv('NODE_ENV', 'development') as Config['NODE_ENV'],
+    NODE_ENV: parseNodeEnv(),
 
     // CORS
     FRONTEND_URL: getEnv('FRONTEND_URL'),
@@ -133,6 +181,8 @@ export const config: Config = {
     DB_PASSWORD: getEnv('DB_PASSWORD'),
     DB_NAME: getEnv('DB_NAME', process.env.DB_DATABASE),
 };
+
+validateProductionConfig(config);
 
 // Helper for logging config (masks sensitive values)
 export function getConfigSummary(): Record<string, string | number | boolean> {

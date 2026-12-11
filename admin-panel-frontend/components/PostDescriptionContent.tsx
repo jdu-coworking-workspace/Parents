@@ -5,7 +5,7 @@ import parse, {
   Element,
   HTMLReactParserOptions,
 } from "html-react-parser";
-import ReactLinkify from "react-linkify";
+import LinkifiedText from "@/components/LinkifiedText";
 import ImageLightbox from "@/components/ImageLightbox";
 import MessageImageGroupView, {
   ImageGroupLayout,
@@ -135,7 +135,7 @@ export default function PostDescriptionContent({
       {hasHtml ? (
         parse(description, options)
       ) : (
-        <ReactLinkify>{description}</ReactLinkify>
+        <LinkifiedText text={description} />
       )}
     </div>
   );

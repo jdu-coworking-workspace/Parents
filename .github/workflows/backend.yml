@@ -29,10 +29,49 @@ jobs:
           cd backend
           npm ci
 
+      - name: Run Tests
+        run: |
+          cd backend
+          npm test
+
       - name: Build the Project
         run: |
           cd backend
           npm run build
+
+      - name: Verify Production Build and Config Guards
+        env:
+          NODE_ENV: production
+          USE_MOCK_COGNITO: 'false'
+        run: |
+          if [ "$NODE_ENV" != "production" ] || [ "$USE_MOCK_COGNITO" != "false" ]; then
+            echo "ERROR: Invalid CI production env (NODE_ENV=$NODE_ENV, USE_MOCK_COGNITO=$USE_MOCK_COGNITO)"
+            exit 1
+          fi
+          if grep -rnE "x-test-auth|__test/protected" backend/dist; then
+            echo "ERROR: Test auth bypass or test endpoint found in production build!"
+            exit 1
+          fi
+          cd backend
+          PORT=3001 FRONTEND_URL=https://example.com BACKEND_URL=https://api.example.com PER_PAGE=10 \
+          SERVICE_REGION=us-east-1 ACCESS_KEY=ci SECRET_ACCESS_KEY=ci \
+          BUCKET_ACCESS_KEY=ci BUCKET_SECRET_ACCESS_KEY=ci BUCKET_NAME=ci \
+          COGNITO_DOMAIN=https://example.auth.us-east-1.amazoncognito.com \
+          PARENT_POOL_ID=p PARENT_CLIENT_ID=pc ADMIN_POOL_ID=a ADMIN_CLIENT_ID=ac \
+          STUDENT_POOL_ID=s STUDENT_CLIENT_ID=sc \
+          DB_HOST=localhost DB_USER=ci DB_PASSWORD=ci DB_NAME=ci \
+          node -e "const { config } = require('./dist/config'); if (config.NODE_ENV !== 'production' || config.USE_MOCK_COGNITO !== false) process.exit(1);"
+          if PORT=3001 FRONTEND_URL=https://example.com BACKEND_URL=https://api.example.com PER_PAGE=10 \
+            SERVICE_REGION=us-east-1 ACCESS_KEY=ci SECRET_ACCESS_KEY=ci \
+            BUCKET_ACCESS_KEY=ci BUCKET_SECRET_ACCESS_KEY=ci BUCKET_NAME=ci \
+            COGNITO_DOMAIN=https://example.auth.us-east-1.amazoncognito.com \
+            PARENT_POOL_ID=p PARENT_CLIENT_ID=pc ADMIN_POOL_ID=a ADMIN_CLIENT_ID=ac \
+            STUDENT_POOL_ID=s STUDENT_CLIENT_ID=sc \
+            DB_HOST=localhost DB_USER=ci DB_PASSWORD=ci DB_NAME=ci \
+            USE_MOCK_COGNITO=true node -e "require('./dist/config')" 2>/dev/null; then
+            echo "ERROR: Production config guard failed to reject USE_MOCK_COGNITO=true"
+            exit 1
+          fi
 
       - name: Zip the Files
         run: |
@@ -58,6 +97,26 @@ jobs:
 
       - name: Move ZIP file to root
         run: mv backend/backend.zip backend.zip
+
+      - name: Verify Lambda Production Environment
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: ${{ secrets.AWS_REGION }}
+        run: |
+          NODE_ENV_VAL=$(aws lambda get-function-configuration \
+            --function-name ParentsAdminAPI \
+            --query "Environment.Variables.NODE_ENV" \
+            --output text)
+          MOCK_COGNITO_VAL=$(aws lambda get-function-configuration \
+            --function-name ParentsAdminAPI \
+            --query "Environment.Variables.USE_MOCK_COGNITO" \
+            --output text)
+          echo "ParentsAdminAPI env: NODE_ENV=$NODE_ENV_VAL USE_MOCK_COGNITO=$MOCK_COGNITO_VAL"
+          if [ "$NODE_ENV_VAL" != "production" ] || [ "$MOCK_COGNITO_VAL" != "false" ]; then
+            echo "ERROR: ParentsAdminAPI must have NODE_ENV=production and USE_MOCK_COGNITO=false before deployment."
+            exit 1
+          fi
 
       - name: Deploy to AWS Lambda
         uses: docker://amazon/aws-cli

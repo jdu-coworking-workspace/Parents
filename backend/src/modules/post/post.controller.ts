@@ -5,7 +5,7 @@
  * Thin controller - delegates to service layer
  */
 
-import { Router, Response, Request, NextFunction } from 'express';
+import { Router, Response, NextFunction } from 'express';
 import { ExtendedRequest, verifyToken } from '../../middlewares/auth';
 import { IController } from '../../utils/icontroller';
 import { postService } from './post.service';
@@ -274,8 +274,11 @@ export class PostModuleController implements IController {
 
                 if (post.student_numbers.length) {
                     const studentRows = await DB.query(
-                        `SELECT id, student_number FROM Student WHERE student_number IN (:student_numbers) GROUP BY student_number`,
-                        { student_numbers: post.student_numbers }
+                        `SELECT MIN(id) AS id, student_number FROM Student WHERE student_number IN (:student_numbers) AND school_id = :sid GROUP BY student_number`,
+                        {
+                            student_numbers: post.student_numbers,
+                            sid: req.user.school_id,
+                        }
                     );
                     for (const st of studentRows as any[]) {
                         const post_student = await DB.execute(
@@ -639,7 +642,7 @@ export class PostModuleController implements IController {
      * GET /:id/students - View post students
      */
     viewPostStudents = async (
-        req: Request,
+        req: ExtendedRequest,
         res: Response,
         next: NextFunction
     ) => {
@@ -662,7 +665,8 @@ export class PostModuleController implements IController {
                 {
                     email,
                     student_number,
-                }
+                },
+                req.user.school_id
             );
 
             return res.status(200).json(result).end();
@@ -675,7 +679,7 @@ export class PostModuleController implements IController {
      * GET /:id/student/:student_id - View post student parents
      */
     viewPostStudentParents = async (
-        req: Request,
+        req: ExtendedRequest,
         res: Response,
         next: NextFunction
     ) => {
@@ -693,7 +697,8 @@ export class PostModuleController implements IController {
 
             const result = await this.postService.getPostStudentParents(
                 postId,
-                studentId
+                studentId,
+                req.user.school_id
             );
 
             return res.status(200).json(result).end();
@@ -706,7 +711,7 @@ export class PostModuleController implements IController {
      * GET /:id/groups - View post groups
      */
     viewPostGroups = async (
-        req: Request,
+        req: ExtendedRequest,
         res: Response,
         next: NextFunction
     ) => {
@@ -720,9 +725,12 @@ export class PostModuleController implements IController {
                 return res.status(400).json({ error: 'Invalid post ID' }).end();
             }
 
-            const result = await this.postService.getPostGroups(postId, page, {
-                name,
-            });
+            const result = await this.postService.getPostGroups(
+                postId,
+                page,
+                { name },
+                req.user.school_id
+            );
 
             return res.status(200).json(result).end();
         } catch (e: any) {
@@ -734,7 +742,7 @@ export class PostModuleController implements IController {
      * GET /:id/group/:group_id - View post group students
      */
     viewPostGroupStudents = async (
-        req: Request,
+        req: ExtendedRequest,
         res: Response,
         next: NextFunction
     ) => {
@@ -762,7 +770,8 @@ export class PostModuleController implements IController {
                 {
                     email,
                     student_number,
-                }
+                },
+                req.user.school_id
             );
 
             return res.status(200).json(result).end();
@@ -775,7 +784,7 @@ export class PostModuleController implements IController {
      * GET /:id/group/:group_id/student/:student_id - View group student parent
      */
     viewGroupStudentParent = async (
-        req: Request,
+        req: ExtendedRequest,
         res: Response,
         next: NextFunction
     ) => {
@@ -795,7 +804,8 @@ export class PostModuleController implements IController {
             const result = await this.postService.getGroupStudentParent(
                 postId,
                 groupId,
-                studentId
+                studentId,
+                req.user.school_id
             );
 
             return res.status(200).json(result).end();
@@ -810,7 +820,7 @@ export class PostModuleController implements IController {
      * POST /:id/groups/:group_id - Group retry push
      */
     retryGroupPush = async (
-        req: Request,
+        req: ExtendedRequest,
         res: Response,
         next: NextFunction
     ) => {
@@ -828,7 +838,8 @@ export class PostModuleController implements IController {
 
             const result = await this.postService.retryGroupPush(
                 postId,
-                groupId
+                groupId,
+                req.user.school_id
             );
 
             return res.status(200).json(result).end();
@@ -841,7 +852,7 @@ export class PostModuleController implements IController {
      * POST /:id/students/:student_id - Student retry push
      */
     retryStudentPush = async (
-        req: Request,
+        req: ExtendedRequest,
         res: Response,
         next: NextFunction
     ) => {
@@ -859,7 +870,8 @@ export class PostModuleController implements IController {
 
             const result = await this.postService.retryStudentPush(
                 postId,
-                studentId
+                studentId,
+                req.user.school_id
             );
 
             return res.status(200).json(result).end();
@@ -872,7 +884,7 @@ export class PostModuleController implements IController {
      * POST /:id/parents/:parent_id - Parent retry push
      */
     retryParentPush = async (
-        req: Request,
+        req: ExtendedRequest,
         res: Response,
         next: NextFunction
     ) => {
@@ -890,7 +902,8 @@ export class PostModuleController implements IController {
 
             const result = await this.postService.retryParentPush(
                 postId,
-                parentId
+                parentId,
+                req.user.school_id
             );
 
             return res.status(200).json(result).end();
