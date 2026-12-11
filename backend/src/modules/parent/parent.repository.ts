@@ -477,7 +477,10 @@ class ParentRepository {
     /**
      * Find parent for resending password
      */
-    async findForResend(parentId: string): Promise<ParentForResend | null> {
+    async findForResend(
+        parentId: string,
+        schoolId: number
+    ): Promise<ParentForResend | null> {
         const result = await DB.query(
             `SELECT
                 p.id,
@@ -488,9 +491,10 @@ class ParentRepository {
                 p.last_login_at,
                 p.arn
             FROM Parent p
-            WHERE p.id = :parentId`,
+            WHERE p.id = :parentId AND p.school_id = :schoolId`,
             {
                 parentId: parentId,
+                schoolId: schoolId,
             }
         );
 
@@ -501,7 +505,8 @@ class ParentRepository {
      * Find parents for bulk resend (by IDs)
      */
     async findForBulkResend(
-        parentIds: number[]
+        parentIds: number[],
+        schoolId: number
     ): Promise<ParentForBulkResend[]> {
         if (parentIds.length === 0) return [];
 
@@ -516,8 +521,8 @@ class ParentRepository {
                 p.last_login_at,
                 p.arn
             FROM Parent p
-            WHERE p.id IN (${placeholders})`,
-            parentIds
+            WHERE p.id IN (${placeholders}) AND p.school_id = ?`,
+            [...parentIds, schoolId]
         );
     }
 
