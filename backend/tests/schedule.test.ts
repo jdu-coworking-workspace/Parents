@@ -59,7 +59,6 @@ describe('Scheduled Post Module Logic Tests', () => {
             const DB = require('../src/utils/db-client').default;
             const res = await request(app)
                 .post('/admin-panel/schedule')
-                .set('x-test-auth', testToken)
                 .send({
                     title: 'Scheduled Title',
                     description: 'Scheduled Description',
@@ -80,7 +79,6 @@ describe('Scheduled Post Module Logic Tests', () => {
 
             const res = await request(app)
                 .post('/admin-panel/schedule')
-                .set('x-test-auth', testToken)
                 .send({
                     title: 'Scheduled Title',
                     description: 'Scheduled Description',
@@ -173,7 +171,6 @@ describe('Scheduled Post Module Logic Tests', () => {
             const DB = require('../src/utils/db-client').default;
             const res = await request(app)
                 .put('/admin-panel/schedule/1/receivers')
-                .set('x-test-auth', testToken)
                 .send({
                     students: [1, '1 OR 1=1'],
                     groups: [],
@@ -200,7 +197,6 @@ describe('Scheduled Post Module Logic Tests', () => {
 
             const res = await request(app)
                 .put('/admin-panel/schedule/1/receivers')
-                .set('x-test-auth', testToken)
                 .send({
                     students: [42],
                     groups: [],
