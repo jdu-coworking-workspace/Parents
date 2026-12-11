@@ -35,6 +35,15 @@ export function errorHandler(
         code = err.code;
         isOperational = err.isOperational;
         details = err.details;
+    } else if (
+        'type' in err &&
+        err.type === 'entity.too.large' &&
+        'status' in err &&
+        err.status === 413
+    ) {
+        statusCode = 413;
+        message = 'request_too_large';
+        isOperational = true;
     }
 
     // Log errors (operational errors at warn level, programming errors at error level)

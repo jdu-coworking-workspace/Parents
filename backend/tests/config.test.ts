@@ -75,15 +75,35 @@ describe('Config and MockCognito production guards', () => {
         process.env.AWS_LAMBDA_FUNCTION_NAME = 'ParentsAdminAPI';
         process.env.NODE_ENV = 'production';
         process.env.USE_MOCK_COGNITO = 'false';
+        process.env.RATE_LIMIT_DYNAMODB_TABLE = 'parents-api-rate-limits';
 
         const { config } = require('../src/config');
         expect(config.NODE_ENV).toBe('production');
         expect(config.USE_MOCK_COGNITO).toBe(false);
     });
 
+    test('requires a shared rate-limit table in production', () => {
+        process.env.NODE_ENV = 'production';
+        process.env.USE_MOCK_COGNITO = 'false';
+        delete process.env.RATE_LIMIT_DYNAMODB_TABLE;
+
+        expect(() => require('../src/config')).toThrow(
+            /RATE_LIMIT_DYNAMODB_TABLE must be set in production/
+        );
+    });
+
+    test('caps configured PER_PAGE at 100', () => {
+        process.env.NODE_ENV = 'test';
+        process.env.PER_PAGE = '500';
+
+        const { config } = require('../src/config');
+        expect(config.PER_PAGE).toBe(100);
+    });
+
     test('MockCognitoClient methods throw in production environment', async () => {
         process.env.NODE_ENV = 'production';
         process.env.USE_MOCK_COGNITO = 'false';
+        process.env.RATE_LIMIT_DYNAMODB_TABLE = 'parents-api-rate-limits';
 
         const {
             MockCognitoClient,

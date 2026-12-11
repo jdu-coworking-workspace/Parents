@@ -25,7 +25,9 @@ import {
 import { generatePaginationLinks, randomImageName } from '../../utils/helper';
 import { DateTime } from 'luxon';
 import DB from '../../utils/db-client';
-import { config } from '../../config';
+import { getPageSize } from '../../utils/pagination';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
+import { ApiError } from '../../errors/ApiError';
 
 export class ScheduleService {
     constructor(private repository: ScheduleRepository) {}
@@ -57,6 +59,9 @@ export class ScheduleService {
         groups: number[],
         schoolId: number
     ): Promise<void> {
+        if (students.length + groups.length > MAX_RECORDS_PER_PAGE) {
+            throw ApiError.badRequest('too_many_receiver_ids');
+        }
         if (!isValidArrayId(students) || !isValidArrayId(groups)) {
             throw { status: 400, message: 'invalid_receiver_ids' };
         }
@@ -190,7 +195,7 @@ export class ScheduleService {
         schoolId: number
     ): Promise<ScheduledPostListResponse> {
         const page = request.page || 1;
-        const limit = request.perPage || parseInt(config.PER_PAGE + '') || 10;
+        const limit = getPageSize(request.perPage);
         const offset = (page - 1) * limit;
 
         const postList = await this.repository.findWithPagination({
@@ -425,7 +430,13 @@ export class ScheduleService {
             throw { status: 404, message: 'post_not_found' };
         }
 
-        const receivers = await this.repository.findReceivers(id);
+        const receivers = await this.repository.findReceivers(
+            id,
+            MAX_RECORDS_PER_PAGE + 1
+        );
+        if (receivers.length > MAX_RECORDS_PER_PAGE) {
+            throw new ApiError(413, 'record_limit_exceeded');
+        }
 
         const groupIds = receivers
             .filter(r => r.group_id)

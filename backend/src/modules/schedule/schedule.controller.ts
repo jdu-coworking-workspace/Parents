@@ -9,6 +9,7 @@ import {
 } from '../../utils/validate';
 import cron from 'node-cron';
 import { ApiError } from '../../errors/ApiError';
+import { getPageSize } from '../../utils/pagination';
 import { config } from '../../config';
 
 export class ScheduleController {
@@ -95,7 +96,7 @@ export class ScheduleController {
     ) => {
         try {
             const page = parseInt(req.query.page as string) || 1;
-            const perPage = parseInt(req.query.perPage as string) || undefined;
+            const perPage = getPageSize(req.query.perPage);
             const audience = (req.query.audience as string) || 'parents';
             const priority = req.query.priority as string;
             const text = req.query.text as string;

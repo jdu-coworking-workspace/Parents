@@ -28,6 +28,7 @@ import {
     handleCSVUpload,
 } from '../../utils/csv-upload';
 import { ErrorKeys, createErrorResponse } from '../../utils/error-codes';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
 
 export class AdminModuleController implements IController {
     public router: Router = Router();
@@ -242,14 +243,22 @@ export class AdminModuleController implements IController {
                 `SELECT email, phone_number, given_name, family_name
                  FROM Admin
                  WHERE school_id = :school_id
-                 ORDER BY id DESC`,
-                { school_id: req.user.school_id }
+                 ORDER BY id DESC
+                 LIMIT :limit`,
+                {
+                    school_id: req.user.school_id,
+                    limit: MAX_RECORDS_PER_PAGE + 1,
+                }
             )) as Array<{
                 email: string;
                 phone_number: string;
                 given_name: string;
                 family_name: string;
             }>;
+
+            if (admins.length > MAX_RECORDS_PER_PAGE) {
+                throw new ApiError(413, 'too_many_records');
+            }
 
             if (admins.length === 0) {
                 return res.status(404).json({ error: 'No admins found' }).end();

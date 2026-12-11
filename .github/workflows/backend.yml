@@ -53,7 +53,7 @@ jobs:
             exit 1
           fi
           cd backend
-          PORT=3001 FRONTEND_URL=https://example.com BACKEND_URL=https://api.example.com PER_PAGE=10 \
+          PORT=3001 FRONTEND_URL=https://example.com BACKEND_URL=https://api.example.com PER_PAGE=10 RATE_LIMIT_DYNAMODB_TABLE=ci-rate-limits \
           SERVICE_REGION=us-east-1 ACCESS_KEY=ci SECRET_ACCESS_KEY=ci \
           BUCKET_ACCESS_KEY=ci BUCKET_SECRET_ACCESS_KEY=ci BUCKET_NAME=ci \
           COGNITO_DOMAIN=https://example.auth.us-east-1.amazoncognito.com \
@@ -62,7 +62,7 @@ jobs:
           DB_HOST=localhost DB_USER=ci DB_PASSWORD=ci DB_NAME=ci \
           FORGOT_PASSWORD_RESET_TOKEN_SECRET=ci-forgot-password-reset-token-secret-value \
           node -e "const { config } = require('./dist/config'); if (config.NODE_ENV !== 'production' || config.USE_MOCK_COGNITO !== false) process.exit(1);"
-          if PORT=3001 FRONTEND_URL=https://example.com BACKEND_URL=https://api.example.com PER_PAGE=10 \
+          if PORT=3001 FRONTEND_URL=https://example.com BACKEND_URL=https://api.example.com PER_PAGE=10 RATE_LIMIT_DYNAMODB_TABLE=ci-rate-limits \
             SERVICE_REGION=us-east-1 ACCESS_KEY=ci SECRET_ACCESS_KEY=ci \
             BUCKET_ACCESS_KEY=ci BUCKET_SECRET_ACCESS_KEY=ci BUCKET_NAME=ci \
             COGNITO_DOMAIN=https://example.auth.us-east-1.amazoncognito.com \
@@ -114,9 +114,13 @@ jobs:
             --function-name ParentsAdminAPI \
             --query "Environment.Variables.USE_MOCK_COGNITO" \
             --output text)
-          echo "ParentsAdminAPI env: NODE_ENV=$NODE_ENV_VAL USE_MOCK_COGNITO=$MOCK_COGNITO_VAL"
-          if [ "$NODE_ENV_VAL" != "production" ] || [ "$MOCK_COGNITO_VAL" != "false" ]; then
-            echo "ERROR: ParentsAdminAPI must have NODE_ENV=production and USE_MOCK_COGNITO=false before deployment."
+          RATE_LIMIT_TABLE=$(aws lambda get-function-configuration \
+            --function-name ParentsAdminAPI \
+            --query "Environment.Variables.RATE_LIMIT_DYNAMODB_TABLE" \
+            --output text)
+          echo "ParentsAdminAPI env: NODE_ENV=$NODE_ENV_VAL USE_MOCK_COGNITO=$MOCK_COGNITO_VAL RATE_LIMIT_DYNAMODB_TABLE=$RATE_LIMIT_TABLE"
+          if [ "$NODE_ENV_VAL" != "production" ] || [ "$MOCK_COGNITO_VAL" != "false" ] || [ "$RATE_LIMIT_TABLE" = "None" ] || [ -z "$RATE_LIMIT_TABLE" ]; then
+            echo "ERROR: ParentsAdminAPI must use production mode, disable mock Cognito, and set RATE_LIMIT_DYNAMODB_TABLE before deployment."
             exit 1
           fi
 

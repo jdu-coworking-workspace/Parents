@@ -2,9 +2,9 @@
 // The Azure key stays on the backend; the mobile apps only call this endpoint.
 
 import { NextFunction, Response, Router } from 'express';
-import rateLimit from 'express-rate-limit';
 
 import { IController } from '../../../utils/icontroller';
+import { createRateLimiter } from '../../../utils/rate-limiter';
 import {
     ExtendedRequest,
     verifyStudentToken,
@@ -24,7 +24,7 @@ const MAX_TOTAL_CHARS = 10_000;
 export class MobileTranslateModuleController implements IController {
     public router: Router = Router();
 
-    private translateLimiter = rateLimit({
+    private translateLimiter = createRateLimiter('mobile-translate', {
         windowMs: 60 * 1000,
         max: 20,
         message: { error: 'too_many_translate_requests' },

@@ -12,6 +12,7 @@ import {
     isValidString,
 } from '../../utils/validate';
 import { ApiError } from '../../errors/ApiError';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
 import { createParentService } from './parent.service';
 import { syncronizePosts } from '../../utils/messageHelper';
 import { ErrorKeys, createErrorResponse } from '../../utils/error-codes';
@@ -113,6 +114,9 @@ class ParentModuleController implements IController {
 
             if (!isValidArrayId(parentIds)) {
                 throw ApiError.badRequest('Invalid parent ID list');
+            }
+            if (parentIds.length > MAX_RECORDS_PER_PAGE) {
+                throw ApiError.badRequest('too_many_ids');
             }
 
             // Call service layer

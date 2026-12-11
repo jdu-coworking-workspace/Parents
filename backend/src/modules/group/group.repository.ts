@@ -6,6 +6,7 @@
  */
 
 import DB from '../../utils/db-client';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
 
 // ==================== Interfaces ====================
 
@@ -91,9 +92,9 @@ export class GroupRepository {
      * Find groups with pagination (includes subgroup info)
      */
     async findWithPagination(
-        filters: GroupListFilters & { all?: boolean; name?: string }
+        filters: GroupListFilters & { name?: string }
     ): Promise<GroupDetailInfo[]> {
-        const { school_id, limit, offset, all, name } = filters;
+        const { school_id, limit, offset, name } = filters;
 
         const whereClauses = ['sg.school_id = :school_id'];
         const params: any = { school_id };
@@ -103,12 +104,8 @@ export class GroupRepository {
             params.name = `%${name}%`;
         }
 
-        if (!all) {
-            params.limit = limit;
-            params.offset = offset;
-        }
-
-        const limitClause = all ? '' : 'LIMIT :limit OFFSET :offset';
+        params.limit = limit;
+        params.offset = offset;
         const whereClause = whereClauses.join(' AND ');
 
         return await DB.query(
@@ -123,7 +120,7 @@ export class GroupRepository {
             LEFT JOIN StudentGroup parent ON sg.sub_group_id = parent.id
             WHERE ${whereClause}
             ORDER BY sg.id DESC
-            ${limitClause}`,
+            LIMIT :limit OFFSET :offset`,
             params
         );
     }
@@ -430,7 +427,8 @@ export class GroupRepository {
      */
     async findSubGroups(
         groupId: number,
-        schoolId: number
+        schoolId: number,
+        limit: number = MAX_RECORDS_PER_PAGE + 1
     ): Promise<SubGroupInfo[]> {
         return await DB.query(
             `SELECT 
@@ -440,10 +438,12 @@ export class GroupRepository {
                 (SELECT COUNT(*) FROM GroupMember WHERE group_id = sg.id) as member_count
             FROM StudentGroup sg
             WHERE sg.sub_group_id = :group_id AND sg.school_id = :school_id
-            ORDER BY sg.name`,
+            ORDER BY sg.name
+            LIMIT :limit`,
             {
                 group_id: groupId,
                 school_id: schoolId,
+                limit,
             }
         );
     }

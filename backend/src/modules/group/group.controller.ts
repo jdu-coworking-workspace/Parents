@@ -28,6 +28,7 @@ import {
     CSVRowBase,
 } from '../../utils/csv-upload';
 import { ErrorKeys, createErrorResponse } from '../../utils/error-codes';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
 
 function topologicalSortGroups<
     T extends { name: string; parent_group_name: string | null },
@@ -107,8 +108,12 @@ export class GroupModuleController implements IController {
                 ORDER BY
                     CASE WHEN g.sub_group_id IS NULL THEN 0 ELSE 1 END,
                     g.sub_group_id,
-                    g.name`,
-                { school_id: req.user.school_id }
+                    g.name
+                LIMIT :limit`,
+                {
+                    school_id: req.user.school_id,
+                    limit: MAX_RECORDS_PER_PAGE + 1,
+                }
             )) as Array<{
                 id: number;
                 name: string;
@@ -116,6 +121,10 @@ export class GroupModuleController implements IController {
                 parent_group_name: string | null;
                 student_numbers?: string[];
             }>;
+
+            if (groups.length > MAX_RECORDS_PER_PAGE) {
+                throw new ApiError(413, 'too_many_records');
+            }
 
             if (groups.length === 0) {
                 return res.status(404).json({ error: 'No groups found' }).end();
@@ -126,9 +135,16 @@ export class GroupModuleController implements IController {
                     `SELECT st.student_number
                     FROM GroupMember AS gm
                     INNER JOIN Student as st ON gm.student_id = st.id
-                    WHERE gm.group_id = :group_id`,
-                    { group_id: group.id }
+                    WHERE gm.group_id = :group_id
+                    LIMIT :limit`,
+                    {
+                        group_id: group.id,
+                        limit: MAX_RECORDS_PER_PAGE + 1,
+                    }
                 )) as Array<{ student_number: string }>;
+                if (memberList.length > MAX_RECORDS_PER_PAGE) {
+                    throw new ApiError(413, 'too_many_records');
+                }
                 group.student_numbers = memberList.map(m => m.student_number);
             }
 
@@ -535,6 +551,9 @@ export class GroupModuleController implements IController {
                 !isValidArrayId(groupIds)
             ) {
                 throw new ApiError(400, 'invalid_id_list');
+            }
+            if (groupIds.length > MAX_RECORDS_PER_PAGE) {
+                throw ApiError.badRequest('too_many_ids');
             }
 
             const result = await groupService.getGroupsByIds(

@@ -25,7 +25,7 @@ import type {
     DeleteMultiplePostsRequest,
     DeleteMultiplePostsResponse,
 } from './types/post.dto';
-import { config } from '../../config';
+import { getPageSize } from '../../utils/pagination';
 import {
     collectImageInputs,
     isSafeUploadedImageName,
@@ -138,7 +138,11 @@ export class PostService {
 
         if (poll?.question && poll.options?.length) {
             try {
-                await pollRepository.create(postId, poll.question, poll.options);
+                await pollRepository.create(
+                    postId,
+                    poll.question,
+                    poll.options
+                );
             } catch (error) {
                 await postRepository.delete(postId);
                 throw error;
@@ -302,7 +306,7 @@ export class PostService {
         schoolId: number
     ): Promise<ListPostsResponse> {
         const page = request.page || 1;
-        const limit = request.perPage || config.PER_PAGE;
+        const limit = getPageSize(request.perPage);
         const offset = (page - 1) * limit;
 
         const filters = {
