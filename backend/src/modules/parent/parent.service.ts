@@ -2,7 +2,7 @@
 
 import { parentRepository } from './parent.repository';
 import { ApiError } from '../../errors/ApiError';
-import { config } from '../../config';
+import { config, MAX_RECORDS_PER_PAGE } from '../../config';
 import { generatePaginationLinks } from '../../utils/helper';
 import { parseKintoneRow } from '../../utils/helper';
 import DB from '../../utils/db-client';
@@ -682,6 +682,10 @@ class ParentService {
     ): Promise<ExportParentsToCSVResult> {
         const parents = await parentRepository.findAllForExport(schoolId);
 
+        if (parents.length > MAX_RECORDS_PER_PAGE) {
+            throw new ApiError(413, 'too_many_records');
+        }
+
         if (!parents || parents.length === 0) {
             throw ApiError.notFound('No parents found');
         }
@@ -692,6 +696,9 @@ class ParentService {
                     await parentRepository.findStudentNumbersByParentId(
                         parent.id
                     );
+                if (student_numbers.length > MAX_RECORDS_PER_PAGE) {
+                    throw new ApiError(413, 'too_many_records');
+                }
                 return { ...parent, student_numbers };
             })
         );

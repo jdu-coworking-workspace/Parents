@@ -2,7 +2,9 @@ import express from 'express';
 import { Application } from 'express';
 import cors from 'cors';
 import morgan from 'morgan';
-import { config } from '../config';
+import { config, MAX_REQUEST_BODY_BYTES } from '../config';
+import { createRateLimiter } from './rate-limiter';
+import { ApiError } from '../errors/ApiError';
 
 const allowedOrigins: (string | RegExp)[] = [
     config.FRONTEND_URL,
@@ -13,16 +15,9 @@ class App {
 
     constructor(routes: any[]) {
         this.app = express();
-        // Behind API Gateway/ALB, trust proxy headers for correct client IP handling.
-        this.app.set('trust proxy', 1);
-
-        this.app.use(
-            express.json({
-                limit: '20mb',
-            })
-        );
-
-        this.app.use(morgan('dev'));
+        // serverless-http maps API Gateway's event sourceIp to remoteAddress.
+        // Do not trust X-Forwarded-For: clients can supply that header themselves.
+        this.app.set('trust proxy', false);
 
         this.app.use(
             cors({
@@ -48,7 +43,37 @@ class App {
             })
         );
 
-        // Lightweight health check endpoint
+        this.app.use(morgan('dev'));
+
+        this.app.use(
+            createRateLimiter('api-global', {
+                windowMs: 15 * 60 * 1000,
+                max: 300,
+                message: { error: 'too_many_requests' },
+                skip: req => req.method === 'OPTIONS',
+            })
+        );
+
+        this.app.use((req, _res, next) => {
+            const contentLength = req.get('content-length');
+            if (
+                contentLength !== undefined &&
+                Number(contentLength) > MAX_REQUEST_BODY_BYTES
+            ) {
+                req.once('end', () =>
+                    next(new ApiError(413, 'request_too_large'))
+                );
+                req.once('error', next);
+                req.resume();
+                return;
+            }
+            return next();
+        });
+
+        this.app.use(express.json({ limit: '1mb' }));
+        this.app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+
+        // Keep probes in the global API rate limit while returning without DB access.
         this.app.get('/health', (_req, res) => {
             res.json({ status: 'ok', time: new Date().toISOString() });
         });

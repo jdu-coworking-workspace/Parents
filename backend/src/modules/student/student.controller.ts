@@ -10,6 +10,7 @@ import { ExtendedRequest, verifyToken } from '../../middlewares/auth';
 import { IController } from '../../utils/icontroller';
 import { studentService } from './student.service';
 import { ApiError } from '../../errors/ApiError';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
 import {
     isValidId,
     isValidArrayId,
@@ -351,11 +352,17 @@ export class StudentModuleController implements IController {
                 `SELECT
                 email, phone_number, given_name, family_name, student_number, cohort
                 FROM Student
-                WHERE school_id = :school_id`,
+                WHERE school_id = :school_id
+                LIMIT :limit`,
                 {
                     school_id: req.user.school_id,
+                    limit: MAX_RECORDS_PER_PAGE + 1,
                 }
             );
+
+            if (students.length > MAX_RECORDS_PER_PAGE) {
+                throw new ApiError(413, 'too_many_records');
+            }
 
             if (students.length === 0) {
                 return res
@@ -649,6 +656,9 @@ export class StudentModuleController implements IController {
                 !isValidArrayId(studentIds)
             ) {
                 throw new ApiError(400, 'invalid_id_list');
+            }
+            if (studentIds.length > MAX_RECORDS_PER_PAGE) {
+                throw ApiError.badRequest('too_many_ids');
             }
 
             const result = await studentService.getStudentsByIds(

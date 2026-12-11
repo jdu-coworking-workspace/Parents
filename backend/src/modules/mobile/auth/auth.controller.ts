@@ -1,5 +1,4 @@
 import express, { NextFunction, Request, Response, Router } from 'express';
-import rateLimit from 'express-rate-limit';
 import { createHash, randomBytes } from 'crypto';
 
 import { verifyToken, ExtendedRequest } from '../../../middlewares/mobileAuth';
@@ -13,6 +12,7 @@ import { IController } from '../../../utils/icontroller';
 import { MockCognitoClient } from '../../../utils/mock-cognito-client';
 import { config } from '../../../config';
 import { ApiError } from '../../../errors/ApiError';
+import { createRateLimiter } from '../../../utils/rate-limiter';
 
 class MobileAuthModuleController implements IController {
     public router: Router = express.Router();
@@ -27,7 +27,7 @@ class MobileAuthModuleController implements IController {
     >();
 
     // Add general rate limiting for all auth endpoints
-    private authLimiter = rateLimit({
+    private authLimiter = createRateLimiter('mobile-auth', {
         windowMs: 15 * 60 * 1000, // 15 minutes
         max: 10, // limit each IP to 10 requests per windowMs
         message: {
@@ -38,7 +38,7 @@ class MobileAuthModuleController implements IController {
     });
 
     // Stricter rate limiting for login attempts
-    private loginLimiter = rateLimit({
+    private loginLimiter = createRateLimiter('mobile-auth-login', {
         windowMs: 15 * 60 * 1000, // 15 minutes
         max: 5, // limit each IP to 5 login attempts per windowMs
         message: {
@@ -50,26 +50,32 @@ class MobileAuthModuleController implements IController {
 
     // Student initiate step has lower risk than password verification,
     // so keep a separate higher limit to avoid blocking multi-step login UX.
-    private studentLoginInitiateLimiter = rateLimit({
-        windowMs: 15 * 60 * 1000, // 15 minutes
-        max: 12,
-        message: {
-            error: 'Too many login initiation requests from this IP, please try again later.',
-        },
-        standardHeaders: true,
-        legacyHeaders: false,
-    });
+    private studentLoginInitiateLimiter = createRateLimiter(
+        'mobile-auth-student-login-initiate',
+        {
+            windowMs: 15 * 60 * 1000, // 15 minutes
+            max: 12,
+            message: {
+                error: 'Too many login initiation requests from this IP, please try again later.',
+            },
+            standardHeaders: true,
+            legacyHeaders: false,
+        }
+    );
 
     // Rate limiter for forgot password endpoint
-    private forgotPasswordLimiter = rateLimit({
-        windowMs: 15 * 60 * 1000, // 15 minutes
-        max: 5, // limit each IP to 5 requests per windowMs
-        message: {
-            error: 'Too many password reset requests from this IP, please try again later.',
-        },
-        standardHeaders: true, // Return rate limit info in headers
-        legacyHeaders: false, // Disable X-RateLimit-* headers
-    });
+    private forgotPasswordLimiter = createRateLimiter(
+        'mobile-auth-forgot-password',
+        {
+            windowMs: 15 * 60 * 1000, // 15 minutes
+            max: 5, // limit each IP to 5 requests per windowMs
+            message: {
+                error: 'Too many password reset requests from this IP, please try again later.',
+            },
+            standardHeaders: true, // Return rate limit info in headers
+            legacyHeaders: false, // Disable X-RateLimit-* headers
+        }
+    );
 
     constructor() {
         this.cognitoClient = config.USE_MOCK_COGNITO

@@ -10,6 +10,7 @@ import { ExtendedRequest, verifyToken } from '../../middlewares/auth';
 import { IController } from '../../utils/icontroller';
 import { postService } from './post.service';
 import { ApiError } from '../../errors/ApiError';
+import { getPageSize } from '../../utils/pagination';
 import DB from '../../utils/db-client';
 import {
     isValidString,
@@ -32,10 +33,7 @@ import {
 import { ErrorKeys, createErrorResponse } from '../../utils/error-codes';
 import { collectImageInputs, resolveImageInputs } from './image-utils';
 import { pollService } from '../poll/poll.service';
-import {
-    normalizePostContent,
-    parsePollBody,
-} from '../poll/poll.validation';
+import { normalizePostContent, parsePollBody } from '../poll/poll.validation';
 
 export class PostModuleController implements IController {
     public router: Router = Router();
@@ -461,7 +459,7 @@ export class PostModuleController implements IController {
     ) => {
         try {
             const page = parseInt(req.query.page as string) || 1;
-            const perPage = parseInt(req.query.perPage as string) || undefined;
+            const perPage = getPageSize(req.query.perPage);
             const audience = (req.query.audience as string) || 'parents';
             const text = (req.query.text as string) || '';
             const title = (req.query.title as string) || '';

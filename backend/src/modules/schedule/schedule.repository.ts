@@ -1,4 +1,5 @@
 import DB from '../../utils/db-client';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
 import {
     ScheduledPostWithAdmin,
     ScheduledPostBasic,
@@ -49,10 +50,13 @@ export class ScheduleRepository {
 
         const placeholders = values.map(() => '(?, ?, ?)').join(', ');
 
-        await DB.execute(`
+        await DB.execute(
+            `
             INSERT INTO scheduledPostRecievers (scheduled_post_id, group_id, student_id)
             VALUES ${placeholders}
-        `, values.flat());
+        `,
+            values.flat()
+        );
     }
 
     async findWithPagination(filters: {
@@ -217,13 +221,15 @@ export class ScheduleRepository {
     }
 
     async findReceivers(
-        scheduledPostId: number
+        scheduledPostId: number,
+        limit: number = MAX_RECORDS_PER_PAGE + 1
     ): Promise<ScheduledPostReceiver[]> {
         const rows = await DB.query(
             `SELECT group_id, student_id
              FROM scheduledPostRecievers
-             WHERE scheduled_post_id = :scheduledPostId`,
-            { scheduledPostId }
+             WHERE scheduled_post_id = :scheduledPostId
+             LIMIT :limit`,
+            { scheduledPostId, limit }
         );
 
         return rows as ScheduledPostReceiver[];

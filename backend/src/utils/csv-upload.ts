@@ -58,7 +58,13 @@ export function createBaseResponse<
 const storage = multer.memoryStorage();
 export const uploadSingle = multer({
     storage,
-    limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+    limits: {
+        fileSize: 10 * 1024 * 1024,
+        files: 1,
+        fields: 25,
+        fieldSize: 64 * 1024,
+        parts: 26,
+    },
     fileFilter: (req, file, cb) => {
         const lower = file.originalname.toLowerCase();
         if (lower.endsWith('.csv')) return cb(null, true);
@@ -78,7 +84,7 @@ export const handleCSVUpload = (req: any, res: any, next: any) => {
             if (err instanceof multer.MulterError) {
                 if (err.code === 'LIMIT_FILE_SIZE') {
                     return res
-                        .status(400)
+                        .status(413)
                         .json(createErrorResponse(ErrorKeys.file_too_large));
                 }
                 return res
