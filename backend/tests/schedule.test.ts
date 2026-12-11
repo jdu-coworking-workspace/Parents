@@ -1,5 +1,6 @@
 import request from 'supertest';
 import createApp from '../src/createApp';
+import { ScheduleRepository } from '../src/modules/schedule/schedule.repository';
 
 jest.mock('../src/middlewares/auth', () => {
     const actual = jest.requireActual('../src/middlewares/auth');
@@ -41,7 +42,57 @@ describe('Scheduled Post Module Logic Tests', () => {
         Images3Client.deleteFile.mockClear();
     });
 
+    describe('ScheduleRepository.insertReceivers', () => {
+        test('Should bind receiver IDs as SQL parameters', async () => {
+            const DB = require('../src/utils/db-client').default;
+            await new ScheduleRepository().insertReceivers(7, [11], [13]);
+
+            expect(DB.execute).toHaveBeenCalledWith(
+                expect.stringContaining('VALUES (?, ?, ?), (?, ?, ?)'),
+                [7, null, 11, 7, 13, null]
+            );
+        });
+    });
+
     describe('POST /admin-panel/schedule', () => {
+        test('Should reject non-ID receiver values before creating a schedule', async () => {
+            const DB = require('../src/utils/db-client').default;
+            const res = await request(app)
+                .post('/admin-panel/schedule')
+                .send({
+                    title: 'Scheduled Title',
+                    description: 'Scheduled Description',
+                    priority: 'high',
+                    students: ['1); DROP TABLE Student; --'],
+                    groups: [],
+                    scheduled_at: '2026-01-30T10:00:00.000Z',
+                });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toBe('invalid_receiver_ids');
+            expect(DB.execute).not.toHaveBeenCalled();
+        });
+
+        test('Should reject receivers outside the authenticated school', async () => {
+            const DB = require('../src/utils/db-client').default;
+            DB.query.mockResolvedValue([]);
+
+            const res = await request(app)
+                .post('/admin-panel/schedule')
+                .send({
+                    title: 'Scheduled Title',
+                    description: 'Scheduled Description',
+                    priority: 'high',
+                    students: [42],
+                    groups: [],
+                    scheduled_at: '2026-01-30T10:00:00.000Z',
+                });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toBe('invalid_receiver_ids');
+            expect(DB.execute).not.toHaveBeenCalled();
+        });
+
         test('Should accept valid base64 image', async () => {
             const res = await request(app).post('/admin-panel/schedule').send({
                 title: 'Scheduled Title',
@@ -112,6 +163,51 @@ describe('Scheduled Post Module Logic Tests', () => {
 
             expect(res.status).toBe(400);
             expect(res.body.error).toBe('invalid_image_format');
+        });
+    });
+
+    describe('PUT /admin-panel/schedule/:id/receivers', () => {
+        test('Should reject non-ID receiver values without deleting existing receivers', async () => {
+            const DB = require('../src/utils/db-client').default;
+            const res = await request(app)
+                .put('/admin-panel/schedule/1/receivers')
+                .send({
+                    students: [1, '1 OR 1=1'],
+                    groups: [],
+                });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toBe('invalid_receiver_ids');
+            expect(DB.query).not.toHaveBeenCalled();
+        });
+
+        test('Should not clear receivers when an ID belongs to another school', async () => {
+            const DB = require('../src/utils/db-client').default;
+            DB.query
+                .mockResolvedValueOnce([
+                    {
+                        id: 1,
+                        title: 'Scheduled Title',
+                        description: 'Scheduled Description',
+                        priority: 'high',
+                        scheduled_at: '2026-01-30 10:00:00',
+                    },
+                ])
+                .mockResolvedValueOnce([]);
+
+            const res = await request(app)
+                .put('/admin-panel/schedule/1/receivers')
+                .send({
+                    students: [42],
+                    groups: [],
+                });
+
+            expect(res.status).toBe(400);
+            expect(res.body.error).toBe('invalid_receiver_ids');
+            expect(DB.query).not.toHaveBeenCalledWith(
+                expect.stringContaining('DELETE FROM scheduledPostRecievers'),
+                expect.anything()
+            );
         });
     });
 

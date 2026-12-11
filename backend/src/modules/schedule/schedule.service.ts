@@ -52,6 +52,28 @@ export class ScheduleService {
         }
     }
 
+    private async validateReceiverIds(
+        students: number[],
+        groups: number[],
+        schoolId: number
+    ): Promise<void> {
+        if (!isValidArrayId(students) || !isValidArrayId(groups)) {
+            throw { status: 400, message: 'invalid_receiver_ids' };
+        }
+
+        const [validStudents, validGroups] = await Promise.all([
+            this.repository.findStudentsByIds(students, schoolId),
+            this.repository.findGroupsByIds(groups, schoolId),
+        ]);
+
+        if (
+            validStudents.length !== students.length ||
+            validGroups.length !== groups.length
+        ) {
+            throw { status: 400, message: 'invalid_receiver_ids' };
+        }
+    }
+
     async createScheduledPost(
         request: CreateScheduledPostRequest,
         adminId: number,
@@ -67,6 +89,8 @@ export class ScheduleService {
             image,
             scheduled_at,
         } = request;
+
+        await this.validateReceiverIds(students, groups, schoolId);
 
         const utc = DateTime.fromISO(scheduled_at).toUTC();
         const formattedUTC = utc.toFormat('yyyy-MM-dd HH:mm:ss');
@@ -434,6 +458,8 @@ export class ScheduleService {
         }
 
         const { students = [], groups = [] } = request;
+
+        await this.validateReceiverIds(students, groups, schoolId);
 
         await this.repository.deleteReceivers(id);
 
