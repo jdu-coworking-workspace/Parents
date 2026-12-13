@@ -152,6 +152,7 @@ export interface DeleteParentResponse {
 // Cognito actions
 export interface ResendPasswordRequest {
     parentId: string;
+    schoolId: number;
 }
 
 export interface ResendPasswordResponse {
@@ -162,6 +163,7 @@ export interface ResendPasswordResponse {
 
 export interface BulkResendPasswordRequest {
     parentIds: number[];
+    schoolId: number;
 }
 
 export interface BulkResendPasswordResult {
