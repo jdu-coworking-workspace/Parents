@@ -28,9 +28,21 @@ import {
     handleCSVUpload,
 } from '../../utils/csv-upload';
 import { ErrorKeys, createErrorResponse } from '../../utils/error-codes';
+import {
+    createPasswordResendLimiter,
+    PASSWORD_RESEND_WINDOW_MS,
+    PASSWORD_RESEND_MAX,
+} from '../../middlewares/passwordResendLimiter';
 
 export class AdminModuleController implements IController {
     public router: Router = Router();
+
+    // Each resend sends a real email, so limit per authenticated admin
+    private resendPasswordLimiter = createPasswordResendLimiter({
+        windowMs: PASSWORD_RESEND_WINDOW_MS,
+        max: PASSWORD_RESEND_MAX,
+        scope: 'admin-resend-password',
+    });
     private adminService: AdminService;
     public cognitoClient: any;
 
@@ -63,6 +75,7 @@ export class AdminModuleController implements IController {
         this.router.post(
             '/:id/resend-password',
             verifyToken,
+            this.resendPasswordLimiter,
             this.resendTemporaryPassword
         );
         this.router.put('/:id', verifyToken, this.updateAdmin);

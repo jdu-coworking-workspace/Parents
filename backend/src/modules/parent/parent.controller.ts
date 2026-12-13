@@ -16,6 +16,13 @@ import { createParentService } from './parent.service';
 import { syncronizePosts } from '../../utils/messageHelper';
 import { ErrorKeys, createErrorResponse } from '../../utils/error-codes';
 import { handleCSVUpload } from '../../utils/csv-upload';
+import {
+    createPasswordResendLimiter,
+    PASSWORD_RESEND_WINDOW_MS,
+    PASSWORD_RESEND_MAX,
+    BULK_PASSWORD_RESEND_MAX,
+    BULK_PASSWORD_RESEND_MAX_IDS,
+} from '../../middlewares/passwordResendLimiter';
 
 interface CognitoClient {
     register(
@@ -31,6 +38,19 @@ class ParentModuleController implements IController {
     public router: Router = express.Router();
     private parentService: ReturnType<typeof createParentService>;
     public cognitoClient: CognitoClient;
+
+    // Each resend sends a real SMS, so limit per authenticated admin
+    private resendPasswordLimiter = createPasswordResendLimiter({
+        windowMs: PASSWORD_RESEND_WINDOW_MS,
+        max: PASSWORD_RESEND_MAX,
+        scope: 'parent-resend-password',
+    });
+
+    private bulkResendPasswordLimiter = createPasswordResendLimiter({
+        windowMs: PASSWORD_RESEND_WINDOW_MS,
+        max: BULK_PASSWORD_RESEND_MAX,
+        scope: 'parent-bulk-resend-password',
+    });
 
     constructor(cognitoClient: CognitoClient) {
         this.cognitoClient = cognitoClient;
@@ -73,11 +93,13 @@ class ParentModuleController implements IController {
         this.router.post(
             '/:id/resend-password',
             verifyToken,
+            this.resendPasswordLimiter,
             this.resendPassword
         );
         this.router.post(
             '/bulk-resend-password',
             verifyToken,
+            this.bulkResendPasswordLimiter,
             this.bulkResendPassword
         );
         this.router.get('/:id/students', verifyToken, this.getParentStudents);
@@ -416,6 +438,7 @@ class ParentModuleController implements IController {
             // Call service
             const result = await this.parentService.resendPassword({
                 parentId,
+                schoolId: req.user.school_id,
             });
 
             return res.status(200).json(result).end();
@@ -442,6 +465,12 @@ class ParentModuleController implements IController {
                 throw ApiError.badRequest('Invalid parent IDs array');
             }
 
+            if (parentIds.length > BULK_PASSWORD_RESEND_MAX_IDS) {
+                throw ApiError.badRequest(
+                    `Too many parent IDs (max ${BULK_PASSWORD_RESEND_MAX_IDS})`
+                );
+            }
+
             for (const id of parentIds) {
                 if (!isValidId(id)) {
                     throw ApiError.badRequest(`Invalid parent ID: ${id}`);
@@ -451,6 +480,7 @@ class ParentModuleController implements IController {
             // Call service
             const result = await this.parentService.bulkResendPassword({
                 parentIds,
+                schoolId: req.user.school_id,
             });
 
             return res.status(200).json(result).end();
