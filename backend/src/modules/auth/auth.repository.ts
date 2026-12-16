@@ -27,4 +27,25 @@ export class AuthRepository {
             { id: adminId }
         );
     }
+
+    // Birinchi Google loginda sub'ni bog'laydi, keyingilarida mosligini tekshiradi.
+    async bindGoogleSub(adminId: number, sub: string): Promise<boolean> {
+        try {
+            await DB.execute(
+                `UPDATE Admin
+                 SET google_cognito_sub_id = :sub
+                 WHERE id = :id AND google_cognito_sub_id IS NULL`,
+                { id: adminId, sub }
+            );
+        } catch {
+            // UNIQUE buzildi: bu sub boshqa adminga bog'langan
+            return false;
+        }
+
+        const rows = await DB.query(
+            'SELECT google_cognito_sub_id FROM Admin WHERE id = :id',
+            { id: adminId }
+        );
+        return rows.length > 0 && rows[0].google_cognito_sub_id === sub;
+    }
 }

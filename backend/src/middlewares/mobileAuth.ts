@@ -3,6 +3,7 @@ import { Parent, Student } from '../utils/cognito-client';
 import { MockCognitoClient } from '../utils/mock-cognito-client';
 import DB from '../utils/db-client';
 import { config } from '../config/index';
+import { isEmailVerifiedClaim } from '../utils/google-id-token';
 
 const bearerRegex = /^Bearer .+$/;
 
@@ -12,7 +13,11 @@ export interface ExtendedRequest extends Request {
 
 async function getStudentUserData(cognitoClient: any, token: string) {
     try {
-        return await cognitoClient.accessToken(token);
+        const data = await cognitoClient.accessToken(token);
+        return {
+            ...data,
+            federated: String(data?.username ?? '').startsWith('Google_'),
+        };
     } catch (err: any) {
         if (err?.status !== 401 || config.USE_MOCK_COGNITO) {
             throw err;
@@ -40,6 +45,8 @@ async function getStudentUserData(cognitoClient: any, token: string) {
             email: data.email ?? '',
             phone_number: data.phone_number ?? '',
             sub_id: data.sub ?? '',
+            email_verified: data.email_verified,
+            federated: true,
         };
     }
 }
@@ -159,22 +166,35 @@ export const verifyStudentToken = async (
             throw cognitoError;
         }
 
-        const students = await DB.query(
-            `SELECT st.id,
-                    st.email,
-                    st.phone_number,
-                    st.given_name,
-                    st.family_name,
-                    st.school_id
-             FROM Student AS st
-             WHERE st.email = :email
-                OR st.cognito_sub_id = :sub_id
-             LIMIT 1`,
-            {
-                email: userData.email,
-                sub_id: userData.sub_id,
-            }
-        );
+        // Google orqali kirganlar uchun: faqat tasdiqlangan email
+        if (
+            userData.federated &&
+            !isEmailVerifiedClaim(userData.email_verified)
+        ) {
+            return res
+                .status(401)
+                .json({ message: 'Access token is invalid.' })
+                .end();
+        }
+
+        const students = userData.federated
+            ? await DB.query(
+                  `SELECT st.id, st.email, st.phone_number, st.given_name,
+                          st.family_name, st.school_id, st.google_cognito_sub_id
+                   FROM Student AS st
+                   WHERE st.email = :email
+                   LIMIT 1`,
+                  { email: userData.email }
+              )
+            : await DB.query(
+                  `SELECT st.id, st.email, st.phone_number, st.given_name,
+                          st.family_name, st.school_id, st.google_cognito_sub_id
+                   FROM Student AS st
+                   WHERE st.email = :email
+                      OR st.cognito_sub_id = :sub_id
+                   LIMIT 1`,
+                  { email: userData.email, sub_id: userData.sub_id }
+              );
 
         if (students.length <= 0) {
             return res
@@ -185,7 +205,21 @@ export const verifyStudentToken = async (
                 .end();
         }
 
-        req.user = students[0];
+        // Google orqali kirganlar uchun: sub bog'langan google_cognito_sub_id ga mos bo'lishi shart
+        if (
+            userData.federated &&
+            (!userData.sub_id ||
+                students[0].google_cognito_sub_id !== userData.sub_id)
+        ) {
+            return res
+                .status(401)
+                .json({ message: 'Access token is invalid.' })
+                .end();
+        }
+
+        const studentUser = { ...students[0] };
+        delete studentUser.google_cognito_sub_id;
+        req.user = studentUser;
         req.token = token;
         return next();
     } catch (e: any) {
