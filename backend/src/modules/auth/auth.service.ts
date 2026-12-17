@@ -14,6 +14,8 @@ import {
     CognitoAuthData,
 } from './auth.dto';
 import { config } from '../../config';
+import { consumeLoginCode, createLoginCode } from '../../utils/oauth-store';
+import { verifyGoogleIdToken } from '../../utils/google-id-token';
 
 export class AuthService {
     constructor(
@@ -213,31 +215,69 @@ export class AuthService {
 
     async handleGoogleCallback(
         code: string,
-        redirectUri: string
-    ): Promise<{ admin: any; accessToken: string; refreshToken?: string }> {
-        const tokenResponse = await this.exchangeCodeForTokens(
+        redirectUri: string,
+        attempt: { codeVerifier: string; nonce: string }
+    ): Promise<string> {
+        const tokens = await this.exchangeCodeForTokens(
             code,
-            redirectUri
+            redirectUri,
+            attempt.codeVerifier
         );
 
-        if (!tokenResponse.access_token) {
-            throw { status: 400, message: 'Failed to get access token' };
+        if (!tokens.access_token || !tokens.id_token) {
+            throw { status: 400, message: 'Failed to get tokens' };
         }
 
-        const userData = await this.getUserInfo(tokenResponse.access_token);
+        // imzo, iss, aud, exp, nonce, email_verified tekshiruvi
+        const identity = await verifyGoogleIdToken(tokens.id_token, {
+            poolId: config.ADMIN_POOL_ID,
+            clientId: config.ADMIN_CLIENT_ID,
+            expectedNonce: attempt.nonce,
+        });
 
-        const admin = await this.repository.findAdminByEmail(userData.email);
+        const admin = await this.repository.findAdminByEmail(identity.email);
         if (!admin) {
             throw { status: 404, message: 'Admin not found for email' };
         }
 
+        // google_cognito_sub_id tekshiruvi
+        const subOk = await this.repository.bindGoogleSub(
+            admin.id,
+            identity.sub
+        );
+        if (!subOk) {
+            throw { status: 401, message: 'sub_mismatch' };
+        }
+
         await this.repository.updateLastLogin(admin.id);
 
-        return {
-            admin,
-            accessToken: tokenResponse.access_token,
-            refreshToken: tokenResponse.refresh_token,
+        // Tokenlar URLga chiqmaydi, faqat 60 soniyalik bir martalik kod chiqadi
+        const payload: LoginResponse = {
+            access_token: tokens.access_token,
+            refresh_token: tokens.refresh_token ?? '',
+            user: {
+                id: admin.id,
+                email: admin.email,
+                phone_number: admin.phone_number,
+                given_name: admin.given_name,
+                family_name: admin.family_name,
+            },
+            school_name: admin.school_name,
         };
+
+        return createLoginCode('admin', payload);
+    }
+
+    async exchangeGoogleLoginCode(code: unknown): Promise<LoginResponse> {
+        if (typeof code !== 'string' || code.length === 0) {
+            throw { status: 400, message: 'Code is required' };
+        }
+
+        const payload = await consumeLoginCode<LoginResponse>(code, 'admin');
+        if (!payload) {
+            throw { status: 401, message: 'invalid_or_expired_code' };
+        }
+        return payload;
     }
 
     private async getUserInfo(accessToken: string) {
@@ -264,26 +304,26 @@ export class AuthService {
         };
     }
 
-    private async exchangeCodeForTokens(code: string, redirectUri: string) {
-        const cognitoDomain = config.COGNITO_DOMAIN;
-        const clientId = config.ADMIN_CLIENT_ID;
-
-        const tokenUrl = `${cognitoDomain}/oauth2/token`;
+    private async exchangeCodeForTokens(
+        code: string,
+        redirectUri: string,
+        codeVerifier: string
+    ) {
+        const tokenUrl = `${config.COGNITO_DOMAIN}/oauth2/token`;
 
         const params = new URLSearchParams({
             grant_type: 'authorization_code',
-            client_id: clientId!,
-            code: code,
+            client_id: config.ADMIN_CLIENT_ID,
+            code,
             redirect_uri: redirectUri,
+            code_verifier: codeVerifier,
         });
-
-        const headers: Record<string, string> = {
-            'Content-Type': 'application/x-www-form-urlencoded',
-        };
 
         const response = await fetch(tokenUrl, {
             method: 'POST',
-            headers,
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+            },
             body: params.toString(),
         });
 

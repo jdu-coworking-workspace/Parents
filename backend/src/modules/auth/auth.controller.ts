@@ -4,6 +4,10 @@ import { AuthService } from './auth.service';
 import { ExtendedRequest } from '../../middlewares/auth';
 import { ApiError } from '../../errors/ApiError';
 import { config } from '../../config';
+import {
+    consumeOAuthAttempt,
+    createOAuthAttempt,
+} from '../../utils/oauth-store';
 
 // Allowed frontend base URLs for redirects
 const DEFAULT_FRONTEND_URL = config.FRONTEND_URL || 'http://localhost:3000';
@@ -82,6 +86,11 @@ export class AuthController {
             '/google/callback',
             this.adminAuthLimiter,
             this.googleCallback
+        );
+        this.router.post(
+            '/google/exchange',
+            this.adminAuthLimiter,
+            this.googleExchange
         );
         this.router.get('/user-info', this.adminAuthLimiter, this.userInfo);
         this.router.post(
@@ -179,20 +188,31 @@ export class AuthController {
             const cognitoDomain = config.COGNITO_DOMAIN;
             const clientId = config.ADMIN_CLIENT_ID;
             const callbackUrl = `${config.BACKEND_URL}/admin-panel/google/callback`;
-            const frontendUrl = config.FRONTEND_URL || 'http://localhost:3000';
 
             if (!cognitoDomain || !clientId || !config.BACKEND_URL) {
                 throw new ApiError(500, 'Cognito configuration missing');
             }
 
+            // Faqat ruxsat etilgan frontend (allowlist), aks holda default
+            const frontendBase = getAllowedFrontendBase(req.query.frontend);
+
+            const { state, nonce, codeChallenge } = await createOAuthAttempt(
+                'admin',
+                frontendBase
+            );
+
             const cognitoUrl =
                 `${cognitoDomain}/oauth2/authorize?` +
                 `response_type=code&` +
-                `client_id=${clientId}&` +
+                `client_id=${encodeURIComponent(clientId)}&` +
                 `redirect_uri=${encodeURIComponent(callbackUrl)}&` +
                 `identity_provider=Google&` +
                 `prompt=select_account&` +
-                `state=${encodeURIComponent(frontendUrl)}`;
+                `scope=${encodeURIComponent('openid email profile')}&` +
+                `state=${encodeURIComponent(state)}&` +
+                `nonce=${encodeURIComponent(nonce)}&` +
+                `code_challenge=${encodeURIComponent(codeChallenge)}&` +
+                `code_challenge_method=S256`;
 
             return res.redirect(cognitoUrl);
         } catch (e: any) {
@@ -202,48 +222,79 @@ export class AuthController {
     };
 
     googleCallback = async (req: Request, res: Response) => {
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+
+        const fail = (base: string, errorKey: string) => {
+            const url = new URL('/login', base);
+            url.searchParams.set('error', errorKey);
+            return res.redirect(url.toString());
+        };
+
         try {
             const { code, state, error } = req.query;
 
-            if (error) {
-                console.error('Google OAuth error');
-                const base = getAllowedFrontendBase(state);
-                const url = new URL('/login', base);
-                url.searchParams.set('error', 'oauth_error');
-                return res.redirect(url.toString());
+            // 1. state tekshiruvi (bir martalik, DB'da)
+            if (typeof state !== 'string' || state.length === 0) {
+                console.error('Google callback: state missing');
+                return fail(DEFAULT_FRONTEND_URL, 'callback_error');
             }
 
-            if (!code) {
-                throw { status: 400, message: 'Authorization code missing' };
+            const attempt = await consumeOAuthAttempt(state, 'admin');
+            if (!attempt) {
+                console.error('Google callback: invalid or expired state');
+                return fail(DEFAULT_FRONTEND_URL, 'callback_error');
+            }
+
+            const base = getAllowedFrontendBase(attempt.frontendBase);
+
+            if (error) {
+                console.error('Google OAuth error');
+                return fail(base, 'oauth_error');
+            }
+
+            if (typeof code !== 'string' || code.length === 0) {
+                return fail(base, 'callback_error');
             }
 
             const redirectUri = `${config.BACKEND_URL}/admin-panel/google/callback`;
-            const result = await this.service.handleGoogleCallback(
-                code as string,
-                redirectUri
-            );
 
-            const base = getAllowedFrontendBase(state);
-            const redirectUrlObj = new URL('/', base);
-            redirectUrlObj.searchParams.set('access_token', result.accessToken);
-            if (result.refreshToken) {
-                redirectUrlObj.searchParams.set(
-                    'refresh_token',
-                    result.refreshToken
+            let loginCode: string;
+            try {
+                loginCode = await this.service.handleGoogleCallback(
+                    code,
+                    redirectUri,
+                    attempt
                 );
+            } catch (e: any) {
+                console.error('Google callback error:', e?.message ?? e);
+                return fail(base, 'callback_error');
             }
-            redirectUrlObj.searchParams.set(
-                'user',
-                encodeURIComponent(JSON.stringify(result.admin))
-            );
 
-            return res.redirect(redirectUrlObj.toString());
+            // URLda token yo'q, faqat bir martalik kod
+            const redirectUrl = new URL('/login', base);
+            redirectUrl.searchParams.set('code', loginCode);
+            return res.redirect(redirectUrl.toString());
         } catch (e: any) {
-            console.error('Google callback error:', e);
-            const base = getAllowedFrontendBase(req.query.state);
-            const url = new URL('/login', base);
-            url.searchParams.set('error', 'callback_error');
-            return res.redirect(url.toString());
+            console.error('Google callback error:', e?.message ?? e);
+            return fail(DEFAULT_FRONTEND_URL, 'callback_error');
+        }
+    };
+
+    googleExchange = async (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ) => {
+        try {
+            const result = await this.service.exchangeGoogleLoginCode(
+                req.body?.code
+            );
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(200).json(result);
+        } catch (e: any) {
+            if (e?.status) return next(new ApiError(e.status, e.message));
+            return next(e);
         }
     };
 

@@ -28,53 +28,36 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         email: {},
         password: {},
         newPassword: { type: "password" },
-        accessToken: {}, // For OAuth callback
-        refreshToken: {}, // For OAuth callback
-        userJson: {}, // For OAuth callback - serialized user object
+        googleCode: {}, // One-time code from Google OAuth callback
       },
       authorize: async (credentials) => {
         try {
-          // Handle OAuth callback scenario
-          if (credentials?.accessToken && !credentials?.password) {
-            // This is an OAuth callback, we already have the tokens
-            // Try using userJson first; if missing, get user info using the access token
-            const backendUrl =
-              process.env.BACKEND_URL || "http://localhost:3001/admin-panel";
-            if (credentials.userJson) {
-              const parsed = JSON.parse(credentials.userJson as string);
-              return {
-                ...parsed,
-                given_name: parsed.given_name,
-                family_name: parsed.family_name,
-                refreshToken: credentials.refreshToken,
-                accessToken: credentials.accessToken,
-                accessTokenExpires: Date.now() + 60 * 60 * 24 * 1000,
-                schoolName: parsed.school_name ?? parsed.schoolName,
-              } as any;
-            }
+          // Google OAuth: backend'dan bir martalik kod orqali tokenlarni olamiz
+          if (credentials?.googleCode) {
+            const exchangeResponse = await fetch(
+              `${process.env.BACKEND_URL}/google/exchange`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code: credentials.googleCode }),
+              }
+            );
 
-            const userInfoResponse = await fetch(`${backendUrl}/user-info`, {
-              headers: {
-                Authorization: `Bearer ${credentials.accessToken}`,
-                "Content-Type": "application/json",
-              },
-            });
-
-            if (userInfoResponse.ok) {
-              const userData = await userInfoResponse.json();
-              return {
-                ...userData.user,
-                given_name: userData.user.given_name,
-                family_name: userData.user.family_name,
-                refreshToken: credentials.refreshToken,
-                accessToken: credentials.accessToken,
-                accessTokenExpires: Date.now() + 60 * 60 * 24 * 1000,
-                schoolName: userData.school_name,
-              };
-            } else {
-              console.error("Failed to get user info with access token");
+            if (!exchangeResponse.ok) {
+              console.error("Google code exchange failed");
               return null;
             }
+
+            const data = await exchangeResponse.json();
+            return {
+              ...data.user,
+              given_name: data.user.given_name,
+              family_name: data.user.family_name,
+              refreshToken: data.refresh_token,
+              accessToken: data.access_token,
+              accessTokenExpires: Date.now() + 60 * 60 * 24 * 1000,
+              schoolName: data.school_name,
+            };
           }
 
           // Handle normal email/password login

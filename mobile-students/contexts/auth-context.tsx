@@ -13,6 +13,7 @@ import {
   loginStudent,
   getStudentGoogleLoginUrl,
   parseStudentGoogleCallbackUrl,
+  exchangeStudentGoogleCode,
   refreshStudentAccessToken,
 } from "@/services/student-auth";
 import DemoModeService from "@/services/demo-mode-service";
@@ -329,7 +330,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error("Google login cancelled");
     }
 
-    const response = parseStudentGoogleCallbackUrl(result.url);
+    const code = parseStudentGoogleCallbackUrl(result.url);
+    const response = await exchangeStudentGoogleCode(code);
     await DemoModeService.disableDemoMode();
     isDemoModeRef.current = false;
     setIsDemoMode(false);

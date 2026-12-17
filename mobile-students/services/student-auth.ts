@@ -34,18 +34,8 @@ export type StudentLoginResponse = {
     school_name: string;
 };
 
-type GoogleStudentLoginResponse = {
-    access_token: string;
-    refresh_token: string | null;
-    user: StudentUser;
-    school_name: string;
-};
-
 type GoogleCallbackQuery = {
-    access_token?: string;
-    refresh_token?: string;
-    user?: string;
-    school_name?: string;
+    code?: string;
     error?: string;
 };
 
@@ -57,7 +47,7 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     return response.data;
 }
 
-function parseGoogleCallbackUrl(url: string): GoogleStudentLoginResponse {
+function parseGoogleCallbackUrl(url: string): string {
     const parsedUrl = new URL(url);
     const params = Object.fromEntries(
         parsedUrl.searchParams.entries()
@@ -67,24 +57,33 @@ function parseGoogleCallbackUrl(url: string): GoogleStudentLoginResponse {
         throw new Error(params.error);
     }
 
-    if (!params.access_token || !params.user) {
+    if (!params.code) {
         throw new Error('oauth_missing_params');
     }
 
-    return {
-        access_token: params.access_token,
-        refresh_token: params.refresh_token ?? null,
-        user: JSON.parse(decodeURIComponent(params.user)) as StudentUser,
-        school_name: params.school_name ? decodeURIComponent(params.school_name) : '',
-    };
+    return params.code;
 }
 
 export function getStudentGoogleLoginUrl(): string {
     return `${API_BASE_URL}/student/google`;
 }
 
-export function parseStudentGoogleCallbackUrl(url: string): StudentLoginResponse {
+export function parseStudentGoogleCallbackUrl(url: string): string {
     return parseGoogleCallbackUrl(url);
+}
+
+export async function exchangeStudentGoogleCode(
+    code: string
+): Promise<StudentLoginResponse> {
+    const payload = await postJson<StudentLoginResponse>(
+        '/student/google/exchange',
+        { code }
+    );
+
+    accessToken = payload.access_token;
+    refreshToken = payload.refresh_token;
+
+    return payload;
 }
 
 export async function initiateStudentLogin(email: string): Promise<LoginInitiateResponse> {

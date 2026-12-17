@@ -24,3 +24,19 @@ export const login = async (
     throw error;
   }
 };
+
+export const loginWithGoogleCode = async (code: string) => {
+  try {
+    const response = await signIn("credentials", {
+      googleCode: code,
+      redirect: false,
+    });
+
+    return response;
+  } catch (error) {
+    if (error instanceof AuthError) {
+      return { ...error, error: error.name, message: error.message };
+    }
+    throw error;
+  }
+};

@@ -1,6 +1,5 @@
 import express, { NextFunction, Request, Response, Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { createHash, randomBytes } from 'crypto';
 
 import { verifyToken, ExtendedRequest } from '../../../middlewares/mobileAuth';
 import { Parent, Student } from '../../../utils/cognito-client';
@@ -13,18 +12,18 @@ import { IController } from '../../../utils/icontroller';
 import { MockCognitoClient } from '../../../utils/mock-cognito-client';
 import { config } from '../../../config';
 import { ApiError } from '../../../errors/ApiError';
+import {
+    consumeLoginCode,
+    consumeOAuthAttempt,
+    createLoginCode,
+    createOAuthAttempt,
+} from '../../../utils/oauth-store';
+import { verifyGoogleIdToken } from '../../../utils/google-id-token';
 
 class MobileAuthModuleController implements IController {
     public router: Router = express.Router();
     public cognitoClient: any;
     public studentCognitoClient: any;
-    private studentOAuthAttempts = new Map<
-        string,
-        {
-            codeVerifier: string;
-            expiresAt: number;
-        }
-    >();
 
     // Add general rate limiting for all auth endpoints
     private authLimiter = rateLimit({
@@ -93,6 +92,11 @@ class MobileAuthModuleController implements IController {
             '/student/google/callback',
             this.authLimiter,
             this.studentGoogleCallback
+        );
+        this.router.post(
+            '/student/google/exchange',
+            this.authLimiter,
+            this.studentGoogleExchange
         );
         this.router.post(
             '/student/login-initiate',
@@ -204,44 +208,6 @@ class MobileAuthModuleController implements IController {
         return queryString ? `${baseUrl}?${queryString}` : baseUrl;
     }
 
-    private generateOAuthState(): string {
-        return randomBytes(32).toString('base64url');
-    }
-
-    private generatePkceCodeVerifier(): string {
-        return randomBytes(64).toString('base64url');
-    }
-
-    private generatePkceCodeChallenge(codeVerifier: string): string {
-        return createHash('sha256').update(codeVerifier).digest('base64url');
-    }
-
-    private storeStudentOAuthAttempt(
-        state: string,
-        codeVerifier: string
-    ): void {
-        this.studentOAuthAttempts.set(state, {
-            codeVerifier,
-            expiresAt: Date.now() + 10 * 60 * 1000,
-        });
-    }
-
-    private consumeStudentOAuthAttempt(state: string): string | null {
-        const attempt = this.studentOAuthAttempts.get(state);
-
-        if (!attempt) {
-            return null;
-        }
-
-        this.studentOAuthAttempts.delete(state);
-
-        if (attempt.expiresAt <= Date.now()) {
-            return null;
-        }
-
-        return attempt.codeVerifier;
-    }
-
     private getStudentCognitoDomain(): string {
         return config.STUDENT_COGNITO_DOMAIN || config.COGNITO_DOMAIN;
     }
@@ -265,6 +231,11 @@ class MobileAuthModuleController implements IController {
         }
 
         const data = await response.json();
+
+        if (data.email_verified !== true && data.email_verified !== 'true') {
+            throw new ApiError(401, 'Access token is invalid.');
+        }
+
         return {
             email: data.email as string,
             sub_id: data.sub as string,
@@ -292,25 +263,25 @@ class MobileAuthModuleController implements IController {
             const cognitoDomain = this.getStudentCognitoDomain();
             const clientId = config.STUDENT_CLIENT_ID;
             const callbackUrl = `${config.BACKEND_URL}/mobile/student/google/callback`;
-            const state = this.generateOAuthState();
-            const codeVerifier = this.generatePkceCodeVerifier();
-            const codeChallenge = this.generatePkceCodeChallenge(codeVerifier);
 
             if (!cognitoDomain || !clientId || !config.BACKEND_URL) {
                 throw new ApiError(500, 'Cognito configuration missing');
             }
 
-            this.storeStudentOAuthAttempt(state, codeVerifier);
+            // state, nonce va PKCE code_verifier DB'da saqlanadi
+            const { state, nonce, codeChallenge } =
+                await createOAuthAttempt('student');
 
             const cognitoUrl =
                 `${cognitoDomain}/oauth2/authorize?` +
                 `response_type=code&` +
-                `client_id=${clientId}&` +
+                `client_id=${encodeURIComponent(clientId)}&` +
                 `redirect_uri=${encodeURIComponent(callbackUrl)}&` +
                 `identity_provider=Google&` +
                 `prompt=select_account&` +
                 `scope=${encodeURIComponent('openid email profile')}&` +
                 `state=${encodeURIComponent(state)}&` +
+                `nonce=${encodeURIComponent(nonce)}&` +
                 `code_challenge=${encodeURIComponent(codeChallenge)}&` +
                 `code_challenge_method=S256`;
 
@@ -321,46 +292,76 @@ class MobileAuthModuleController implements IController {
         }
     };
 
+    private async bindStudentGoogleSub(
+        studentId: number,
+        sub: string
+    ): Promise<boolean> {
+        try {
+            await DB.execute(
+                `UPDATE Student
+                 SET google_cognito_sub_id = :sub
+                 WHERE id = :id AND google_cognito_sub_id IS NULL`,
+                { id: studentId, sub }
+            );
+        } catch {
+            // UNIQUE buzildi: bu sub boshqa studentga bog'langan
+            return false;
+        }
+
+        const rows = await DB.query(
+            'SELECT google_cognito_sub_id FROM Student WHERE id = :id',
+            { id: studentId }
+        );
+        return rows.length > 0 && rows[0].google_cognito_sub_id === sub;
+    }
+
     studentGoogleCallback = async (req: Request, res: Response) => {
+        res.setHeader('Cache-Control', 'no-store');
+
+        const fail = (errorKey: string) =>
+            res.redirect(this.buildStudentSignInUrl({ error: errorKey }));
+
         try {
             const { code, error, state } = req.query;
 
+            // 1. state tekshiruvi (bir martalik, DB'da)
+            if (typeof state !== 'string' || state.length === 0) {
+                return fail('callback_error');
+            }
+
+            const attempt = await consumeOAuthAttempt(state, 'student');
+            if (!attempt) {
+                console.error('Student Google callback: invalid state');
+                return fail('callback_error');
+            }
+
             if (error) {
-                const url = this.buildStudentSignInUrl({
-                    error: 'oauth_error',
-                });
-                return res.redirect(url);
+                return fail('oauth_error');
             }
 
-            if (!code) {
-                throw new ApiError(400, 'Authorization code missing');
+            if (typeof code !== 'string' || code.length === 0) {
+                return fail('callback_error');
             }
 
-            if (!state || typeof state !== 'string') {
-                throw new ApiError(400, 'Invalid OAuth state');
-            }
-
-            const codeVerifier = this.consumeStudentOAuthAttempt(state);
-
-            if (!codeVerifier) {
-                throw new ApiError(400, 'Invalid or expired OAuth state');
-            }
-
+            // 2. Kodni tokenga almashtirish (PKCE code_verifier bilan)
             const redirectUri = `${config.BACKEND_URL}/mobile/student/google/callback`;
-            const tokenResponse = await this.exchangeCodeForTokens(
-                code as string,
+            const tokens = await this.exchangeCodeForTokens(
+                code,
                 redirectUri,
                 config.STUDENT_CLIENT_ID,
-                codeVerifier
+                attempt.codeVerifier
             );
 
-            if (!tokenResponse.access_token) {
-                throw new ApiError(400, 'Failed to get access token');
+            if (!tokens.access_token || !tokens.id_token) {
+                return fail('callback_error');
             }
 
-            const userData = await this.getGoogleUserInfo(
-                tokenResponse.access_token
-            );
+            // 3. id_token: imzo, iss, aud, exp, nonce, email_verified
+            const identity = await verifyGoogleIdToken(tokens.id_token, {
+                poolId: config.STUDENT_POOL_ID,
+                clientId: config.STUDENT_CLIENT_ID,
+                expectedNonce: attempt.nonce,
+            });
 
             const students = await DB.query(
                 `SELECT
@@ -369,61 +370,81 @@ class MobileAuthModuleController implements IController {
                     st.phone_number,
                     st.given_name,
                     st.family_name,
-                    st.cognito_sub_id,
                     sc.name AS school_name
                 FROM Student AS st
                 INNER JOIN School AS sc ON sc.id = st.school_id
                 WHERE st.email = :email
                 LIMIT 1`,
-                { email: userData.email }
+                { email: identity.email }
             );
 
             if (students.length <= 0) {
-                const url = this.buildStudentSignInUrl({
-                    error: 'user_not_found',
-                });
-                return res.redirect(url);
+                return fail('user_not_found');
             }
 
             const student = students[0];
 
+            // 4. google_cognito_sub_id tekshiruvi
+            const subOk = await this.bindStudentGoogleSub(
+                student.id,
+                identity.sub
+            );
+            if (!subOk) {
+                console.error('Student Google callback: sub mismatch');
+                return fail('callback_error');
+            }
+
             await DB.execute(
-                `UPDATE Student
-                 SET last_login_at = NOW(),
-                     cognito_sub_id = CASE
-                        WHEN cognito_sub_id IS NULL OR cognito_sub_id = ''
-                        THEN :cognito_sub_id
-                        ELSE cognito_sub_id
-                     END
-                 WHERE id = :id`,
-                {
-                    id: student.id,
-                    cognito_sub_id: userData.sub_id,
-                }
+                'UPDATE Student SET last_login_at = NOW() WHERE id = :id',
+                { id: student.id }
             );
 
-            const url = this.buildStudentSignInUrl({
-                access_token: tokenResponse.access_token,
-                ...(tokenResponse.refresh_token
-                    ? { refresh_token: tokenResponse.refresh_token }
-                    : {}),
-                user: JSON.stringify({
+            // 5. URLga token emas, faqat 60 soniyalik bir martalik kod chiqadi
+            const loginCode = await createLoginCode('student', {
+                access_token: tokens.access_token,
+                refresh_token: tokens.refresh_token ?? null,
+                user: {
                     id: student.id,
                     email: student.email,
                     phone_number: student.phone_number,
                     given_name: student.given_name,
                     family_name: student.family_name,
-                }),
+                },
                 school_name: student.school_name ?? '',
             });
 
-            return res.redirect(url);
+            return res.redirect(
+                this.buildStudentSignInUrl({ code: loginCode })
+            );
         } catch (e: any) {
-            console.error('Student Google callback error:', e);
-            const url = this.buildStudentSignInUrl({
-                error: 'callback_error',
-            });
-            return res.redirect(url);
+            console.error('Student Google callback error:', e?.message ?? e);
+            return fail('callback_error');
+        }
+    };
+
+    studentGoogleExchange = async (
+        req: Request,
+        res: Response,
+        next: NextFunction
+    ) => {
+        try {
+            const code = req.body?.code;
+            if (typeof code !== 'string' || code.length === 0) {
+                throw new ApiError(400, 'Code is required', 'invalidInput');
+            }
+
+            const payload = await consumeLoginCode('' + code, 'student');
+            if (!payload) {
+                throw new ApiError(401, 'invalid_or_expired_code');
+            }
+
+            res.setHeader('Cache-Control', 'no-store');
+            return res.status(200).json(payload);
+        } catch (e: any) {
+            if (e?.status) {
+                return next(new ApiError(e.status, e.message, e.code));
+            }
+            return next(e);
         }
     };
 
