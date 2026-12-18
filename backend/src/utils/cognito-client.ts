@@ -573,6 +573,10 @@ class CognitoClient {
                     userData.UserAttributes?.find(obj => obj.Name === 'sub')
                         ?.Value ?? '',
                 username: userData.Username ?? '',
+                email_verified:
+                    userData.UserAttributes?.find(
+                        obj => obj.Name === 'email_verified'
+                    )?.Value === 'true',
             };
         } catch (e: any) {
             if (e.name === 'NotAuthorizedException') {
@@ -991,6 +995,7 @@ interface accessTokenOutput {
     phone_number: string;
     sub_id: string;
     username: string;
+    email_verified: boolean;
 }
 
 interface accessTokenThrow {

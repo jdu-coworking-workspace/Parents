@@ -126,7 +126,7 @@ CREATE TABLE
     CONSTRAINT `StudentGroup_ibfk_1` FOREIGN KEY (`school_id`) REFERENCES `School` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
     CONSTRAINT `StudentGroup_subgroup_fk` FOREIGN KEY (`sub_group_id`) REFERENCES `StudentGroup` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
 
-    --- Unique constraint on name and school_id
+    --  Unique constraint on name and school_id
     UNIQUE INDEX `StudentGroup_pk` (`name`, `school_id`) VISIBLE
   ) ENGINE = InnoDB AUTO_INCREMENT = 22 DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
@@ -440,6 +440,32 @@ VALUES
     2,
     1
   );
+
+CREATE TABLE OAuthAttempt (
+  state VARCHAR(64) NOT NULL PRIMARY KEY,
+  client_type ENUM('admin','student') NOT NULL,
+  code_verifier VARCHAR(128) NOT NULL,
+  nonce VARCHAR(64) NOT NULL,
+  frontend_base VARCHAR(255) NULL,
+  expires_at DATETIME NOT NULL,
+  INDEX idx_oauth_attempt_expires (expires_at)
+);
+
+CREATE TABLE OAuthLoginCode (
+  code_hash CHAR(43) NOT NULL PRIMARY KEY,
+  client_type ENUM('admin','student') NOT NULL,
+  payload TEXT NOT NULL,
+  expires_at DATETIME NOT NULL,
+  INDEX idx_oauth_login_code_expires (expires_at)
+);
+
+ALTER TABLE Admin
+  ADD COLUMN google_cognito_sub_id VARCHAR(64) NULL,
+  ADD UNIQUE KEY uq_admin_google_sub (google_cognito_sub_id);
+
+ALTER TABLE Student
+  ADD COLUMN google_cognito_sub_id VARCHAR(64) NULL,
+  ADD UNIQUE KEY uq_student_google_sub (google_cognito_sub_id);
 
 -- Enable foreign key checks again
 SET

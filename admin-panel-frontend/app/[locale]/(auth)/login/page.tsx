@@ -9,10 +9,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMessages, useTranslations } from "next-intl";
-import { login } from "@/login";
+import { login, loginWithGoogleCode } from "@/login";
 import LanguageSelect from "@/components/LanguageSelect";
 import { ToggleMode } from "@/components/toggle-mode";
 import { useToast } from "@/components/ui/use-toast";
@@ -51,6 +51,7 @@ export default function LoginForm() {
   const [feedbackPassword, setFeedbackPassword] = useState("");
   const [googleLoading, setGoogleLoading] = useState(false);
   const searchParams = useSearchParams();
+  const codeHandled = useRef(false);
   const [googleError, setGoogleError] = useState<string | null>(null);
 
   // Access messages to check if an error key exists without manual mapping
@@ -102,6 +103,53 @@ export default function LoginForm() {
       }
     }
   }, [searchParams, allMessages?.LoginForm, t, toast]);
+
+  useEffect(() => {
+    const params =
+      searchParams ||
+      (typeof window !== "undefined"
+        ? new URLSearchParams(window.location.search)
+        : null);
+    const code = params?.get("code");
+    // Kod bir martalik: React qayta ishga tushirsa ham faqat bir marta yuboramiz
+    if (!code || codeHandled.current) return;
+    codeHandled.current = true;
+
+    // Kodni darhol URLdan olib tashlaymiz
+    const url = new URL(window.location.href);
+    url.searchParams.delete("code");
+    window.history.replaceState({}, document.title, url.toString());
+
+    const fail = () => {
+      const message = t("AuthError");
+      setGoogleError(message);
+      setGoogleLoading(false);
+      toast({
+        title: t("loginFailed"),
+        description: message,
+        variant: "destructive",
+      });
+    };
+
+    setGoogleLoading(true);
+    (async () => {
+      try {
+        const response = await loginWithGoogleCode(code);
+        if (typeof response === "string") {
+          router.push("/");
+          toast({
+            title: t("loginSuccess"),
+            description: t("loginSuccessDescription"),
+          });
+        } else {
+          fail();
+        }
+      } catch (error) {
+        console.error("Google login failed", error);
+        fail();
+      }
+    })();
+  }, [searchParams, router, t, toast]);
 
   const handleSubmit = async (values: z.infer<typeof formSchema>) => {
     toast({
