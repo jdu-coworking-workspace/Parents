@@ -1,97 +1,83 @@
 import { createHash } from 'crypto';
 import request from 'supertest';
-import {
-    AttributeValue,
-    GetItemCommandInput,
-    GetItemCommandOutput,
-    UpdateItemCommandInput,
-    UpdateItemCommandOutput,
-    DeleteItemCommandInput,
-    DeleteItemCommandOutput,
-} from '@aws-sdk/client-dynamodb';
 import serverless from 'serverless-http';
 import App from '../src/utils/app';
 import { errorHandler } from '../src/middlewares/errorHandler';
 import {
-    DynamoDBRateLimitStore,
-    RateLimitDynamoDB,
-} from '../src/utils/dynamodb-rate-limit-store';
+    MySQLRateLimitStore,
+    RateLimitDatabase,
+} from '../src/utils/mysql-rate-limit-store';
 import { createRateLimiter } from '../src/utils/rate-limiter';
 import { handleImageUpload } from '../src/utils/image-upload';
 
-type RateLimitItem = Record<string, AttributeValue>;
-
-function getString(item: RateLimitItem | undefined, name: string): string {
-    const attribute = item?.[name];
-    return attribute && 'S' in attribute ? (attribute.S ?? '') : '';
+interface StoredCounter {
+    total_hits: number;
+    reset_time_ms: number;
 }
 
-function getNumber(item: RateLimitItem | undefined, name: string): number {
-    const attribute = item?.[name];
-    return attribute && 'N' in attribute ? Number(attribute.N) : 0;
-}
-
-function createFakeDynamoDB() {
-    const items = new Map<string, RateLimitItem>();
-    const operations: RateLimitDynamoDB = {
-        getItem: async (
-            input: GetItemCommandInput
-        ): Promise<GetItemCommandOutput> => ({
-            Item: items.get(getString(input.Key, 'id')),
-            $metadata: {},
-        }),
-        updateItem: async (
-            input: UpdateItemCommandInput
-        ): Promise<UpdateItemCommandOutput> => {
-            const id = getString(input.Key, 'id');
-            const current = items.get(id);
-            const values = input.ExpressionAttributeValues ?? {};
-            const now = Number(
-                values[':nowMs'] && 'N' in values[':nowMs']
-                    ? values[':nowMs'].N
-                    : 0
-            );
-            const resetTime = getNumber(current, 'resetTimeMs');
-
-            if (current && resetTime <= now) {
-                throw Object.assign(new Error('expired item'), {
-                    name: 'ConditionalCheckFailedException',
-                });
+function createFakeRateLimitDatabase() {
+    const items = new Map<string, StoredCounter>();
+    const database: RateLimitDatabase = {
+        query: async (
+            sql: string,
+            params: Array<string | number> = []
+        ): Promise<unknown> => {
+            if (sql.includes('INSERT INTO `ApiRateLimitCounter`')) {
+                const id = String(params[0]);
+                const resetTimeMs = Number(params[1]);
+                const now = Number(params[2]);
+                const current = items.get(id);
+                items.set(
+                    id,
+                    !current || current.reset_time_ms <= now
+                        ? { total_hits: 1, reset_time_ms: resetTimeMs }
+                        : {
+                              total_hits: current.total_hits + 1,
+                              reset_time_ms: current.reset_time_ms,
+                          }
+                );
+                return { affectedRows: 1 };
             }
 
-            const item: RateLimitItem = {
-                id: { S: id },
-                totalHits: {
-                    N: String(getNumber(current, 'totalHits') + 1),
-                },
-                resetTimeMs: current?.resetTimeMs ?? values[':resetTimeMs']!,
-                expiresAt: current?.expiresAt ?? values[':expiresAt']!,
-            };
-            items.set(id, item);
-            return { Attributes: item, $metadata: {} };
-        },
-        deleteItem: async (
-            input: DeleteItemCommandInput
-        ): Promise<DeleteItemCommandOutput> => {
-            const id = getString(input.Key, 'id');
-            const current = items.get(id);
-            const now = Number(
-                input.ExpressionAttributeValues?.[':nowMs'] &&
-                    'N' in input.ExpressionAttributeValues[':nowMs']
-                    ? input.ExpressionAttributeValues[':nowMs'].N
-                    : 0
-            );
-            if (current && getNumber(current, 'resetTimeMs') > now) {
-                throw Object.assign(new Error('active item'), {
-                    name: 'ConditionalCheckFailedException',
-                });
+            if (sql.startsWith('SELECT total_hits')) {
+                const id = String(params[0]);
+                const current = items.get(id);
+                if (
+                    current &&
+                    (!sql.includes('reset_time_ms > ?') ||
+                        current.reset_time_ms > Number(params[1]))
+                ) {
+                    return [current];
+                }
+                return [];
             }
-            items.delete(id);
-            return { $metadata: {} };
+
+            if (sql.startsWith('UPDATE `ApiRateLimitCounter`')) {
+                const id = String(params[0]);
+                const current = items.get(id);
+                if (current && current.reset_time_ms > Number(params[1])) {
+                    current.total_hits = Math.max(0, current.total_hits - 1);
+                }
+                return { affectedRows: current ? 1 : 0 };
+            }
+
+            if (sql.startsWith('DELETE FROM `ApiRateLimitCounter`')) {
+                if (sql.includes('reset_time_ms <= ?')) {
+                    const now = Number(params[0]);
+                    for (const [id, counter] of items) {
+                        if (counter.reset_time_ms <= now) items.delete(id);
+                    }
+                } else {
+                    items.delete(String(params[0]));
+                }
+                return { affectedRows: 1 };
+            }
+
+            throw new Error(`Unexpected rate-limit SQL: ${sql}`);
         },
     };
 
-    return { items, operations };
+    return { items, database };
 }
 
 describe('API security controls', () => {
@@ -210,39 +196,22 @@ describe('API security controls', () => {
         expect(response.status).toBe(413);
     });
 
-    test('shares counters between store instances and does not store raw IPs', async () => {
-        const { items, operations } = createFakeDynamoDB();
-        const firstStore = new DynamoDBRateLimitStore(
-            'rate-limits',
-            'api-global',
-            operations
-        );
-        const secondStore = new DynamoDBRateLimitStore(
-            'rate-limits',
-            'api-global',
-            operations
-        );
+    test('shares MySQL counters between store instances without storing raw IPs', async () => {
+        const { items, database } = createFakeRateLimitDatabase();
+        const firstStore = new MySQLRateLimitStore('api-global', database);
+        const secondStore = new MySQLRateLimitStore('api-global', database);
 
         expect((await firstStore.increment('203.0.113.30')).totalHits).toBe(1);
         expect((await secondStore.increment('203.0.113.30')).totalHits).toBe(2);
         expect([...items.keys()][0]).not.toContain('203.0.113.30');
     });
 
-    test('resets expired shared counters even before DynamoDB TTL cleanup', async () => {
-        const { items, operations } = createFakeDynamoDB();
+    test('resets expired MySQL counters on the next request', async () => {
+        const { items, database } = createFakeRateLimitDatabase();
         const ip = '203.0.113.31';
         const id = `api-global#${createHash('sha256').update(ip).digest('hex')}`;
-        items.set(id, {
-            id: { S: id },
-            totalHits: { N: '50' },
-            resetTimeMs: { N: String(Date.now() - 1) },
-            expiresAt: { N: String(Math.floor(Date.now() / 1000) + 60) },
-        });
-        const store = new DynamoDBRateLimitStore(
-            'rate-limits',
-            'api-global',
-            operations
-        );
+        items.set(id, { total_hits: 50, reset_time_ms: Date.now() - 1 });
+        const store = new MySQLRateLimitStore('api-global', database);
 
         expect((await store.increment(ip)).totalHits).toBe(1);
     });

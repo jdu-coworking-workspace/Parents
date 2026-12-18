@@ -3,7 +3,7 @@ import rateLimit, {
     RateLimitRequestHandler,
 } from 'express-rate-limit';
 import { config } from '../config';
-import { DynamoDBRateLimitStore } from './dynamodb-rate-limit-store';
+import { MySQLRateLimitStore } from './mysql-rate-limit-store';
 
 export function createRateLimiter(
     scope: string,
@@ -11,10 +11,7 @@ export function createRateLimiter(
 ): RateLimitRequestHandler {
     const store =
         config.NODE_ENV === 'production'
-            ? new DynamoDBRateLimitStore(
-                  config.RATE_LIMIT_DYNAMODB_TABLE,
-                  scope
-              )
+            ? new MySQLRateLimitStore(scope)
             : undefined;
 
     return rateLimit({
