@@ -6,6 +6,7 @@
  */
 
 import DB from '../../utils/db-client';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
 import type { FaqAudience } from './types/faq.dto';
 
 // ==================== Interfaces ====================
@@ -44,7 +45,11 @@ export class FaqRepository {
     /**
      * List FAQs of a school, optionally filtered by audience
      */
-    async list(schoolId: number, audience?: FaqAudience): Promise<FaqRow[]> {
+    async list(
+        schoolId: number,
+        audience?: FaqAudience,
+        limit: number = MAX_RECORDS_PER_PAGE + 1
+    ): Promise<FaqRow[]> {
         const audienceFilter = audience ? 'AND audience = :audience' : '';
 
         return await DB.query(
@@ -52,8 +57,9 @@ export class FaqRepository {
                 created_at, edited_at
             FROM Faq
             WHERE school_id = :school_id ${audienceFilter}
-            ORDER BY audience, sort_order, id`,
-            { school_id: schoolId, audience }
+            ORDER BY audience, sort_order, id
+            LIMIT :limit`,
+            { school_id: schoolId, audience, limit }
         );
     }
 

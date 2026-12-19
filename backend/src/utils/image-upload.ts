@@ -5,7 +5,13 @@ import { isValidImage } from './validate';
 const storage = multer.memoryStorage();
 const uploadSingleImage = multer({
     storage,
-    limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+    limits: {
+        fileSize: 10 * 1024 * 1024,
+        files: 1,
+        fields: 25,
+        fieldSize: 64 * 1024,
+        parts: 26,
+    },
     fileFilter: (_req, file, cb) => {
         if (isValidImage(file.mimetype)) return cb(null, true);
         return cb(new Error('Only image files are allowed'));
@@ -18,7 +24,7 @@ export const handleImageUpload = (req: any, res: any, next: any) => {
             if (err instanceof multer.MulterError) {
                 if (err.code === 'LIMIT_FILE_SIZE') {
                     return res
-                        .status(400)
+                        .status(413)
                         .json(createErrorResponse(ErrorKeys.file_too_large));
                 }
                 return res

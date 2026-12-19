@@ -1,6 +1,7 @@
 import request from 'supertest';
 
 import createApp from '../src/createApp';
+import DB from '../src/utils/db-client';
 
 jest.mock('../src/middlewares/auth', () => {
     const actual = jest.requireActual('../src/middlewares/auth');
@@ -101,5 +102,55 @@ describe('backend smoke tests', () => {
                 pagination: expect.any(Object),
             })
         );
+    });
+
+    test('Schedule list caps requested page size at 100 records', async () => {
+        const res = await request(app).get(
+            '/admin-panel/schedule/list?perPage=10000'
+        );
+
+        expect(res.status).toBe(200);
+        expect(res.body.pagination.per_page).toBe(100);
+    });
+
+    test('Group list all option remains capped and paginates at 100 records', async () => {
+        const res = await request(app).get(
+            '/admin-panel/group/list?all=true&page=2'
+        );
+
+        expect(res.status).toBe(200);
+        expect(res.body.pagination).toEqual(
+            expect.objectContaining({
+                current_page: 2,
+                per_page: 100,
+            })
+        );
+    });
+
+    test('Group ID lookup rejects more than 100 IDs', async () => {
+        const res = await request(app)
+            .post('/admin-panel/group/ids')
+            .send({
+                groupIds: Array.from({ length: 101 }, (_, index) => index + 1),
+            });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('too_many_ids');
+    });
+
+    test.each([
+        '/admin-panel/student/export',
+        '/admin-panel/parent/export',
+        '/admin-panel/group/export',
+        '/admin-panel/admin/export',
+    ])('%s rejects exports exceeding 100 records', async endpoint => {
+        (DB.query as jest.Mock).mockResolvedValueOnce(
+            Array.from({ length: 101 }, () => ({}))
+        );
+
+        const res = await request(app).get(endpoint);
+
+        expect(res.status).toBe(413);
+        expect(res.body.error).toBe('too_many_records');
     });
 });

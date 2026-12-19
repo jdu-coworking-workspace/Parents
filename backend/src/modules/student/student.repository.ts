@@ -6,6 +6,7 @@
  */
 
 import DB from '../../utils/db-client';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
 
 // ==================== Interfaces ====================
 
@@ -228,9 +229,11 @@ export class StudentRepository {
             FROM StudentParent AS sp
             INNER JOIN Parent AS pa ON sp.parent_id = pa.id
             INNER JOIN Student AS st ON sp.student_id = st.id
-            WHERE sp.student_id = :student_id`,
+            WHERE sp.student_id = :student_id
+            LIMIT :limit`,
             {
                 student_id: studentId,
+                limit: MAX_RECORDS_PER_PAGE,
             }
         );
     }
@@ -246,10 +249,12 @@ export class StudentRepository {
             `SELECT sg.id, sg.name 
             FROM GroupMember AS gm
             INNER JOIN StudentGroup AS sg ON gm.group_id = sg.id
-            WHERE student_id = :student_id AND sg.school_id = :school_id`,
+            WHERE student_id = :student_id AND sg.school_id = :school_id
+            LIMIT :limit`,
             {
                 student_id: studentId,
                 school_id: schoolId,
+                limit: MAX_RECORDS_PER_PAGE,
             }
         );
     }

@@ -53,6 +53,9 @@ interface Config {
     DB_NAME: string;
 }
 
+export const MAX_RECORDS_PER_PAGE = 100;
+export const MAX_REQUEST_BODY_BYTES = 12 * 1024 * 1024;
+
 function getEnv(key: string, defaultValue?: string): string {
     const value = process.env[key] ?? defaultValue;
     if (value === undefined) {
@@ -131,6 +134,11 @@ function getEnvAsBool(key: string, defaultValue: boolean = false): boolean {
 }
 
 const MIN_RESET_TOKEN_SECRET_LENGTH = 32;
+const configuredPerPage = getEnvAsInt('PER_PAGE', 10);
+
+if (configuredPerPage < 1) {
+    throw new Error('PER_PAGE must be a positive integer.');
+}
 
 function getResetTokenSecret(): string {
     const secret = getEnv('FORGOT_PASSWORD_RESET_TOKEN_SECRET').trim();
@@ -179,7 +187,7 @@ export const config: Config = {
     ALLOWED_FRONTEND_URLS: getEnv('ALLOWED_FRONTEND_URLS', ''),
     BACKEND_URL: getEnv('BACKEND_URL'),
     // Pagination
-    PER_PAGE: getEnvAsInt('PER_PAGE', 10),
+    PER_PAGE: Math.min(configuredPerPage, MAX_RECORDS_PER_PAGE),
 
     // AWS
     SERVICE_REGION: getEnv('SERVICE_REGION'),

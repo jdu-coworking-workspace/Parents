@@ -54,7 +54,22 @@ describe('FAQ admin endpoints', () => {
         expect(res.body.faqs).toHaveLength(1);
         expect(DB.query).toHaveBeenCalledWith(
             expect.stringContaining('AND audience = :audience'),
-            { school_id: 1, audience: 'parents' }
+            { school_id: 1, audience: 'parents', limit: 101 }
+        );
+    });
+
+    test('GET /admin-panel/faq/list rejects results over 100 records', async () => {
+        DB.query.mockResolvedValueOnce(
+            Array.from({ length: 101 }, (_, index) => faqRow({ id: index + 1 }))
+        );
+
+        const res = await request(app).get('/admin-panel/faq/list');
+
+        expect(res.status).toBe(413);
+        expect(res.body.error).toBe('record_limit_exceeded');
+        expect(DB.query).toHaveBeenCalledWith(
+            expect.stringContaining('LIMIT :limit'),
+            { school_id: 1, audience: undefined, limit: 101 }
         );
     });
 
@@ -196,7 +211,7 @@ describe('FAQ mobile endpoints', () => {
 
         expect(DB.query).toHaveBeenCalledWith(
             expect.stringContaining('FROM Faq'),
-            { school_id: 3, audience: 'students' }
+            { school_id: 3, audience: 'students', limit: 101 }
         );
         expect(result.faqs).toHaveLength(2);
         expect(result.faqs[0]).not.toHaveProperty('audience');

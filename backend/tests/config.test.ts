@@ -81,6 +81,21 @@ describe('Config and MockCognito production guards', () => {
         expect(config.USE_MOCK_COGNITO).toBe(false);
     });
 
+    test('does not require a separate rate-limit service in production', () => {
+        process.env.NODE_ENV = 'production';
+        process.env.USE_MOCK_COGNITO = 'false';
+
+        expect(() => require('../src/config')).not.toThrow();
+    });
+
+    test('caps configured PER_PAGE at 100', () => {
+        process.env.NODE_ENV = 'test';
+        process.env.PER_PAGE = '500';
+
+        const { config } = require('../src/config');
+        expect(config.PER_PAGE).toBe(100);
+    });
+
     test('MockCognitoClient methods throw in production environment', async () => {
         process.env.NODE_ENV = 'production';
         process.env.USE_MOCK_COGNITO = 'false';

@@ -1,9 +1,9 @@
 import { NextFunction, Request, Response, Router } from 'express';
-import rateLimit from 'express-rate-limit';
 import { AuthService } from './auth.service';
 import { ExtendedRequest } from '../../middlewares/auth';
 import { ApiError } from '../../errors/ApiError';
 import { config } from '../../config';
+import { createRateLimiter } from '../../utils/rate-limiter';
 import {
     consumeOAuthAttempt,
     createOAuthAttempt,
@@ -52,7 +52,7 @@ function getAllowedFrontendBase(state: any): string {
 export class AuthController {
     public router: Router = Router();
 
-    private adminLoginLimiter = rateLimit({
+    private adminLoginLimiter = createRateLimiter('admin-auth-login', {
         windowMs: 15 * 60 * 1000, // 15 minutes
         max: 5,
         message: {
@@ -62,7 +62,7 @@ export class AuthController {
         legacyHeaders: false,
     });
 
-    private adminAuthLimiter = rateLimit({
+    private adminAuthLimiter = createRateLimiter('admin-auth', {
         windowMs: 15 * 60 * 1000, // 15 minutes
         max: 20,
         message: {

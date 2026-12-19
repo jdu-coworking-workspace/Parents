@@ -116,7 +116,7 @@ jobs:
             --output text)
           echo "ParentsAdminAPI env: NODE_ENV=$NODE_ENV_VAL USE_MOCK_COGNITO=$MOCK_COGNITO_VAL"
           if [ "$NODE_ENV_VAL" != "production" ] || [ "$MOCK_COGNITO_VAL" != "false" ]; then
-            echo "ERROR: ParentsAdminAPI must have NODE_ENV=production and USE_MOCK_COGNITO=false before deployment."
+            echo "ERROR: ParentsAdminAPI must use production mode and disable mock Cognito before deployment."
             exit 1
           fi
 

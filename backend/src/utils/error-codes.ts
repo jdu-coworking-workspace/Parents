@@ -66,6 +66,7 @@ export const ErrorKeys = {
 
     // General errors
     server_error: 'server_error',
+    request_too_large: 'request_too_large',
     csv_is_empty_but_valid: 'csv_is_empty_but_valid',
     csv_processed_successfully: 'csv_processed_successfully',
     csv_processed_with_errors: 'csv_processed_with_errors',

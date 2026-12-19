@@ -1,4 +1,5 @@
 import DB from '../../../utils/db-client';
+import { MAX_RECORDS_PER_PAGE } from '../../../config';
 
 export class MobileStudentRepository {
     async listUnreadCountsByParentId(parentId: number): Promise<any[]> {
@@ -14,9 +15,11 @@ export class MobileStudentRepository {
                  AND pp.viewed_at IS NULL) AS unread_count
             FROM StudentParent AS sp
             INNER JOIN Student AS st ON st.id = sp.student_id
-            WHERE sp.parent_id = :parent_id;`,
+            WHERE sp.parent_id = :parent_id
+            LIMIT :limit`,
             {
                 parent_id: parentId,
+                limit: MAX_RECORDS_PER_PAGE,
             }
         );
     }
@@ -39,9 +42,11 @@ export class MobileStudentRepository {
             LEFT JOIN PostParent AS pp ON pp.post_student_id = ps.id
                 AND pp.parent_id = sp.parent_id
             WHERE sp.parent_id = :parent_id
-            GROUP BY st.id, st.family_name, st.given_name, st.student_number, st.email, st.phone_number, st.cohort;`,
+            GROUP BY st.id, st.family_name, st.given_name, st.student_number, st.email, st.phone_number, st.cohort
+            LIMIT :limit`,
             {
                 parent_id: parentId,
+                limit: MAX_RECORDS_PER_PAGE,
             }
         );
     }

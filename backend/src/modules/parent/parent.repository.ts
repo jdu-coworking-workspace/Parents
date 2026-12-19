@@ -2,6 +2,7 @@
 // No business logic, just database access
 
 import DB from '../../utils/db-client';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
 
 export interface ParentBasicInfo {
     id: number;
@@ -261,8 +262,9 @@ class ParentRepository {
                 st.student_number
             FROM StudentParent sp
             INNER JOIN Student st ON st.id = sp.student_id
-            WHERE sp.parent_id IN (:ids)`,
-            { ids: parentIds }
+            WHERE sp.parent_id IN (:ids)
+            LIMIT :limit`,
+            { ids: parentIds, limit: MAX_RECORDS_PER_PAGE }
         );
     }
 
@@ -310,9 +312,11 @@ class ParentRepository {
                 st.student_number
             FROM StudentParent AS sp
             INNER JOIN Student AS st ON sp.student_id = st.id
-            WHERE sp.parent_id = :parent_id`,
+            WHERE sp.parent_id = :parent_id
+            LIMIT :limit`,
             {
                 parent_id: parentId,
+                limit: MAX_RECORDS_PER_PAGE,
             }
         );
     }
@@ -337,9 +341,11 @@ class ParentRepository {
                 given_name,
                 family_name
             FROM Parent
-            WHERE school_id = :school_id`,
+            WHERE school_id = :school_id
+            LIMIT :limit`,
             {
                 school_id: schoolId,
+                limit: MAX_RECORDS_PER_PAGE + 1,
             }
         );
     }
@@ -353,9 +359,11 @@ class ParentRepository {
                 st.student_number
             FROM StudentParent AS sp
             INNER JOIN Student AS st ON sp.student_id = st.id
-            WHERE sp.parent_id = :parent_id`,
+            WHERE sp.parent_id = :parent_id
+            LIMIT :limit`,
             {
                 parent_id: parentId,
+                limit: MAX_RECORDS_PER_PAGE + 1,
             }
         );
 

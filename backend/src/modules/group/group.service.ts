@@ -21,7 +21,8 @@ import type {
     DeleteGroupResponse,
     GetSubGroupsResponse,
 } from './types/group.dto';
-import { config } from '../../config';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
+import { getPageSize } from '../../utils/pagination';
 
 export class GroupService {
     /**
@@ -46,9 +47,9 @@ export class GroupService {
         schoolId: number
     ): Promise<GetGroupListResponse> {
         const page = request.page || 1;
-        const limit = config.PER_PAGE;
-        const offset = (page - 1) * limit;
         const all = request.all || false;
+        const limit = all ? MAX_RECORDS_PER_PAGE : getPageSize();
+        const offset = (page - 1) * limit;
         const name = request.name;
 
         // Fetch groups
@@ -56,7 +57,6 @@ export class GroupService {
             school_id: schoolId,
             limit,
             offset,
-            all,
             name,
         });
 
@@ -97,20 +97,20 @@ export class GroupService {
         }
 
         const page = request.page || 1;
-        const limit = config.PER_PAGE;
+        const limit =
+            request.context === 'view' ? getPageSize() : MAX_RECORDS_PER_PAGE;
         const offset = (page - 1) * limit;
 
         const email = request.email || '';
         const student_number = request.student_number || '';
 
         // Fetch members (with or without pagination based on context)
-        const isPaginated = request.context === 'view';
         const members = await groupRepository.findMembersWithFilters({
             group_id: groupId,
             email,
             student_number,
-            limit: isPaginated ? limit : undefined,
-            offset: isPaginated ? offset : undefined,
+            limit,
+            offset,
         });
 
         // Count members
@@ -315,8 +315,12 @@ export class GroupService {
         // Get sub-groups
         const subGroups = await groupRepository.findSubGroups(
             groupId,
-            schoolId
+            schoolId,
+            MAX_RECORDS_PER_PAGE + 1
         );
+        if (subGroups.length > MAX_RECORDS_PER_PAGE) {
+            throw new ApiError(413, 'record_limit_exceeded');
+        }
 
         return {
             sub_groups: subGroups,

@@ -325,6 +325,16 @@ CREATE TABLE
     KEY `idx_passwordresettoken_expires_at` (`expires_at`)
   ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
+-- Shared API rate-limit counters (keys contain a scope and a hashed client IP)
+CREATE TABLE
+  `ApiRateLimitCounter` (
+    `id` varchar(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    `total_hits` int unsigned NOT NULL,
+    `reset_time_ms` bigint unsigned NOT NULL,
+    PRIMARY KEY (`id`),
+    KEY `idx_apiratelimitcounter_reset_time_ms` (`reset_time_ms`)
+  ) ENGINE = InnoDB DEFAULT CHARSET = ascii COLLATE = ascii_bin;
+
 -- Insert sample data
 INSERT INTO
   `School` (`id`, `name`, `contact_email`)

@@ -7,6 +7,7 @@
 
 import { faqRepository } from './faq.repository';
 import { ApiError } from '../../errors/ApiError';
+import { MAX_RECORDS_PER_PAGE } from '../../config';
 import type {
     FaqAudience,
     ListFaqsResponse,
@@ -30,6 +31,9 @@ export class FaqService {
         audience?: FaqAudience
     ): Promise<ListFaqsResponse> {
         const faqs = await faqRepository.list(schoolId, audience);
+        if (faqs.length > MAX_RECORDS_PER_PAGE) {
+            throw new ApiError(413, 'record_limit_exceeded');
+        }
         return { faqs };
     }
 

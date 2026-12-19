@@ -77,6 +77,35 @@ ALLOWED_FRONTEND_URLS="https://www.parents.jdu.uz,https://parents.jdu.uz"
 - `FRONTEND_URL`: Canonical frontend URL used as OAuth redirect state target.
 - `ALLOWED_FRONTEND_URLS`: Comma-separated allowlist of valid frontend redirect bases.
 
+#### API request limits
+
+Express does not trust `X-Forwarded-For`. In the production Lambda path,
+`serverless-http` takes the client IP from API Gateway's event `sourceIp` (under
+`requestContext.identity` for REST APIs or `requestContext.http` for HTTP APIs) and
+sets it as the socket remote address, which Express uses directly. Do not change
+Express `trust proxy` to `true` or a hop count: that would let a client-supplied
+forwarding header influence the rate-limit identity. If the deployment adds another
+proxy such as CloudFront, verify the event's source IP semantics before changing this
+boundary.
+
+All API routes share a per-IP limit of 300 requests per 15 minutes. Existing stricter
+authentication and translation limits remain in effect. Production stores counters
+in the existing MySQL database, sharing them across Lambda instances without adding
+a separate AWS storage service. Before deploying to an existing database, apply
+`migrations/20261218_add_api_rate_limit_counter_table.sql`; fresh installations get
+the table from `database.sql`. The Lambda uses its existing MySQL credentials.
+Database errors fail requests closed rather than falling back to per-instance memory.
+
+Paginated APIs return at most 100 records per page; a requested `perPage` above 100
+is reduced to 100. Oversized ID-list requests are rejected, and selected
+non-paginated lists and CSV exports reject results exceeding 100 records rather
+than returning an unbounded or partial list. Related-record collections are also
+bounded. JSON and URL-encoded bodies are limited to 1 MB, and the total request
+body is limited to 12 MB. Image and CSV uploads retain a 10 MB per-file maximum
+and also limit multipart fields and parts. API Gateway may enforce a lower maximum
+request size. CORS preflight `OPTIONS` requests are excluded from the global rate
+limit; other endpoints, including `/health`, are covered.
+
 5. **Install Dependencies**: Run the following command to install the required dependencies:
 
 ```shell
