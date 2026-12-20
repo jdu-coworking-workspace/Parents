@@ -36,8 +36,12 @@ process.env.STUDENT_CLIENT_ID = 'test-student-client';
 process.env.FORGOT_PASSWORD_RESET_TOKEN_SECRET =
     'test-only-reset-token-secret-0123456789abcdef';
 
-// Database (not used by smoke tests but required by config validation)
-process.env.DB_HOST = 'localhost';
-process.env.DB_USER = 'test';
-process.env.DB_PASSWORD = 'test';
-process.env.DB_NAME = 'test';
+// Database (not used by smoke tests but required by config validation).
+// Integration tests (INTEGRATION_DB=1) pass the real connection settings in
+// the environment, so only fill in what is missing.
+if (process.env.INTEGRATION_DB !== '1') {
+    process.env.DB_HOST = 'localhost';
+    process.env.DB_USER = 'test';
+    process.env.DB_PASSWORD = 'test';
+    process.env.DB_NAME = 'test';
+}

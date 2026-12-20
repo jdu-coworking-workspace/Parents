@@ -46,6 +46,7 @@ export interface UpdateAdminData {
     given_name: string;
     family_name: string;
     id: number;
+    school_id: number;
 }
 
 export interface DuplicateCheckResult {
@@ -190,7 +191,7 @@ export class AdminRepository {
                 phone_number = :phone_number,
                 family_name = :family_name,
                 given_name = :given_name
-            WHERE id = :id`,
+            WHERE id = :id AND school_id = :school_id`,
             data
         );
     }
@@ -198,8 +199,11 @@ export class AdminRepository {
     /**
      * Delete admin
      */
-    async delete(id: number): Promise<void> {
-        await DB.execute('DELETE FROM Admin WHERE id = :id', { id });
+    async delete(id: number, schoolId: number): Promise<void> {
+        await DB.execute(
+            'DELETE FROM Admin WHERE id = :id AND school_id = :school_id',
+            { id, school_id: schoolId }
+        );
     }
 
     /**

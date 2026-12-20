@@ -136,9 +136,11 @@ export class GroupModuleController implements IController {
                     FROM GroupMember AS gm
                     INNER JOIN Student as st ON gm.student_id = st.id
                     WHERE gm.group_id = :group_id
+                      AND st.school_id = :school_id
                     LIMIT :limit`,
                     {
                         group_id: group.id,
+                        school_id: req.user.school_id,
                         limit: MAX_RECORDS_PER_PAGE + 1,
                     }
                 )) as Array<{ student_number: string }>;

@@ -296,7 +296,7 @@ export class ScheduleService {
             await Images3Client.deleteFile('images/' + post.image);
         }
 
-        await this.repository.deleteById(id);
+        await this.repository.deleteById(id, schoolId);
 
         return { message: 'scheduledPostDeleted' };
     }
@@ -580,9 +580,11 @@ export class ScheduleService {
                 isValidStringArrayId(students.map(String)) &&
                 students.length > 0
             ) {
+                // Stored receivers are re-checked: only students of the
+                // post's school can receive it
                 const studentList = await DB.query(
-                    `SELECT st.id FROM Student AS st WHERE st.id IN (:students)`,
-                    { students }
+                    `SELECT st.id FROM Student AS st WHERE st.id IN (:students) AND st.school_id = :school_id`,
+                    { students, school_id }
                 );
 
                 if (studentList.length > 0) {
@@ -597,8 +599,12 @@ export class ScheduleService {
 
                         if (shouldAttachParents) {
                             const studentAttachList = await DB.query(
-                                `SELECT sp.parent_id FROM StudentParent AS sp WHERE sp.student_id = :student_id`,
-                                { student_id: student.id }
+                                `SELECT sp.parent_id
+                                 FROM StudentParent AS sp
+                                 INNER JOIN Parent AS pa ON pa.id = sp.parent_id
+                                 WHERE sp.student_id = :student_id
+                                   AND pa.school_id = :school_id`,
+                                { student_id: student.id, school_id }
                             );
 
                             if (studentAttachList.length > 0) {
@@ -626,9 +632,11 @@ export class ScheduleService {
                 const studentList = await DB.query(
                     `SELECT gm.student_id, gm.group_id
                      FROM GroupMember AS gm
-                     RIGHT JOIN StudentGroup sg on gm.group_id = sg.id
-                     WHERE group_id IN (:groups)
-                       AND sg.school_id = :school_id`,
+                     INNER JOIN StudentGroup AS sg ON gm.group_id = sg.id
+                     INNER JOIN Student AS st ON st.id = gm.student_id
+                     WHERE gm.group_id IN (:groups)
+                       AND sg.school_id = :school_id
+                       AND st.school_id = :school_id`,
                     { groups, school_id }
                 );
 
@@ -645,8 +653,12 @@ export class ScheduleService {
 
                         if (shouldAttachParents) {
                             const studentAttachList = await DB.query(
-                                `SELECT sp.parent_id FROM StudentParent AS sp WHERE sp.student_id = :student_id`,
-                                { student_id: student.student_id }
+                                `SELECT sp.parent_id
+                                 FROM StudentParent AS sp
+                                 INNER JOIN Parent AS pa ON pa.id = sp.parent_id
+                                 WHERE sp.student_id = :student_id
+                                   AND pa.school_id = :school_id`,
+                                { student_id: student.student_id, school_id }
                             );
 
                             if (studentAttachList.length > 0) {

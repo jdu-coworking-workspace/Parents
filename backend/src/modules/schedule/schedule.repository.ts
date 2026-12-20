@@ -187,8 +187,11 @@ export class ScheduleRepository {
         return rows[0] as any;
     }
 
-    async deleteById(id: number): Promise<void> {
-        await DB.execute('DELETE FROM scheduledPost WHERE id = :id', { id });
+    async deleteById(id: number, schoolId: number): Promise<void> {
+        await DB.execute(
+            'DELETE FROM scheduledPost WHERE id = :id AND school_id = :school_id',
+            { id, school_id: schoolId }
+        );
     }
 
     async update(

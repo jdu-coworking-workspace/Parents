@@ -369,8 +369,11 @@ export class PostRepository {
     /**
      * Delete post
      */
-    async delete(id: number): Promise<void> {
-        await DB.execute('DELETE FROM Post WHERE id = :id', { id });
+    async delete(id: number, schoolId: number): Promise<void> {
+        await DB.execute(
+            'DELETE FROM Post WHERE id = :id AND school_id = :school_id',
+            { id, school_id: schoolId }
+        );
     }
 
     /**
@@ -693,38 +696,8 @@ export class PostRepository {
     }
 
     /**
-     * Find group by ID
+     * Find group by ID within a school
      */
-    /**
-     * Return only the student IDs that belong to the given school
-     */
-    async filterStudentIdsBySchool(
-        studentIds: number[],
-        schoolId: number
-    ): Promise<number[]> {
-        if (studentIds.length === 0) return [];
-        const rows = (await DB.query(
-            'SELECT id FROM Student WHERE id IN (:ids) AND school_id = :school_id',
-            { ids: studentIds, school_id: schoolId }
-        )) as any[];
-        return rows.map((r: any) => Number(r.id));
-    }
-
-    /**
-     * Return only the group IDs that belong to the given school
-     */
-    async filterGroupIdsBySchool(
-        groupIds: number[],
-        schoolId: number
-    ): Promise<number[]> {
-        if (groupIds.length === 0) return [];
-        const rows = (await DB.query(
-            'SELECT id FROM StudentGroup WHERE id IN (:ids) AND school_id = :school_id',
-            { ids: groupIds, school_id: schoolId }
-        )) as any[];
-        return rows.map((r: any) => Number(r.id));
-    }
-
     async findGroupById(groupId: number, schoolId: number): Promise<any> {
         const rows = (await DB.query(
             'SELECT id, name FROM StudentGroup WHERE id = ? AND school_id = ?',
@@ -910,33 +883,85 @@ export class PostRepository {
     }
 
     /**
-     * Insert post students
+     * Insert individual post students.
+     * Only students of `schoolId` are linked, and only to a post of
+     * `schoolId`.
      */
     async insertPostStudents(
         postId: number,
-        studentIds: number[]
+        studentIds: number[],
+        schoolId: number
     ): Promise<void> {
         if (studentIds.length === 0) return;
 
-        const values = studentIds
-            .map(studentId => `(${postId}, ${studentId})`)
-            .join(',');
-        await DB.execute(
-            `INSERT IGNORE INTO PostStudent (post_id, student_id) VALUES ${values}`
+        await DB.query(
+            `INSERT INTO PostStudent (post_id, student_id)
+            SELECT po.id, st.id
+            FROM Student AS st
+            INNER JOIN Post AS po
+                ON po.id = :post_id AND po.school_id = :school_id
+            WHERE st.id IN (:student_ids) AND st.school_id = :school_id`,
+            {
+                post_id: postId,
+                student_ids: studentIds,
+                school_id: schoolId,
+            }
         );
     }
 
     /**
-     * Insert post groups
+     * Insert the members of the given groups as post students (with their
+     * group_id, like createPost does). Groups, members and the post must all
+     * belong to `schoolId`.
      */
-    async insertPostGroups(postId: number, groupIds: number[]): Promise<void> {
+    async insertGroupPostStudents(
+        postId: number,
+        groupIds: number[],
+        schoolId: number
+    ): Promise<void> {
         if (groupIds.length === 0) return;
 
-        const values = groupIds
-            .map(groupId => `(${postId}, ${groupId})`)
-            .join(',');
-        await DB.execute(
-            `INSERT IGNORE INTO GroupPost (post_id, group_id) VALUES ${values}`
+        await DB.query(
+            `INSERT INTO PostStudent (post_id, student_id, group_id)
+            SELECT po.id, st.id, sg.id
+            FROM GroupMember AS gm
+            INNER JOIN StudentGroup AS sg
+                ON sg.id = gm.group_id AND sg.school_id = :school_id
+            INNER JOIN Student AS st
+                ON st.id = gm.student_id AND st.school_id = :school_id
+            INNER JOIN Post AS po
+                ON po.id = :post_id AND po.school_id = :school_id
+            WHERE gm.group_id IN (:group_ids)`,
+            {
+                post_id: postId,
+                group_ids: groupIds,
+                school_id: schoolId,
+            }
+        );
+    }
+
+    /**
+     * Insert post groups (school-scoped)
+     */
+    async insertPostGroups(
+        postId: number,
+        groupIds: number[],
+        schoolId: number
+    ): Promise<void> {
+        if (groupIds.length === 0) return;
+
+        await DB.query(
+            `INSERT INTO GroupPost (post_id, group_id)
+            SELECT po.id, sg.id
+            FROM StudentGroup AS sg
+            INNER JOIN Post AS po
+                ON po.id = :post_id AND po.school_id = :school_id
+            WHERE sg.id IN (:group_ids) AND sg.school_id = :school_id`,
+            {
+                post_id: postId,
+                group_ids: groupIds,
+                school_id: schoolId,
+            }
         );
     }
 
@@ -956,20 +981,23 @@ export class PostRepository {
     }
 
     /**
-     * Insert post parents
+     * Insert post parents: only parents of the post's school receive it
      */
-    async insertPostParents(postId: number): Promise<void> {
+    async insertPostParents(postId: number, schoolId: number): Promise<void> {
         await DB.execute(
             `
             INSERT IGNORE INTO PostParent (post_student_id, parent_id)
             SELECT ps.id, sp.parent_id
             FROM PostStudent ps
             INNER JOIN StudentParent sp ON sp.student_id = ps.student_id
+            INNER JOIN Parent pa ON pa.id = sp.parent_id
             INNER JOIN Post po ON po.id = ps.post_id
             WHERE ps.post_id = ?
+              AND po.school_id = ?
+              AND pa.school_id = ?
               AND po.audience = 'parents'
             `,
-            [postId]
+            [postId, schoolId, schoolId]
         );
     }
 }

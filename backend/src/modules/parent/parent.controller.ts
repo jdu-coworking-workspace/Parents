@@ -331,7 +331,11 @@ class ParentModuleController implements IController {
             // Sync posts (external side effect)
             if (result.parent.students.length > 0) {
                 for (const student of result.parent.students) {
-                    await syncronizePosts(result.parent.id, student.id);
+                    await syncronizePosts(
+                        result.parent.id,
+                        student.id,
+                        req.user.school_id
+                    );
                 }
             }
 
@@ -590,7 +594,11 @@ class ParentModuleController implements IController {
             // Sync posts for new students (side effect)
             if (result.newStudentIds && result.newStudentIds.length > 0) {
                 for (const studentId of result.newStudentIds) {
-                    await syncronizePosts(parseInt(parentId), studentId);
+                    await syncronizePosts(
+                        parseInt(parentId),
+                        studentId,
+                        req.user.school_id
+                    );
                 }
             }
 

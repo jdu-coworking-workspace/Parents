@@ -118,3 +118,34 @@ Run the following command to start the server:
 ```shell
 npm run dev
 ```
+
+#### School (tenant) isolation
+
+Every Student, Parent, StudentGroup and Post belongs to one school. IDs sent by an
+admin are checked against the admin's `school_id` before any relationship is
+created or changed (`src/utils/tenant-guard.ts`). An ID of another school is
+answered exactly like a missing one (`404 student_not_found`, `parent_not_found`
+or `group_not_found`) and nothing is written. Repository methods that link records
+(`attachStudents`, `addStudents`, `attachParents`, `addParents`,
+`insertPostStudents`, ...) take a mandatory `schoolId` and insert with
+`INSERT ... SELECT` joins on `school_id`, so foreign IDs are never linked even if a
+caller skips the check. CSV and Kintone imports only match `student_number` within
+the admin's school.
+
+#### Tests
+
+```shell
+npm test
+```
+
+Unit tests mock the database. The cross-tenant integration tests in
+`tests/integration` run against a real MySQL/MariaDB database and are skipped
+unless `INTEGRATION_DB=1`. They wipe and re-seed the tables, so the database name
+must end in `_test` or `_it`. Load `database.sql` into it first (rename the
+database in the file; MariaDB also needs the MySQL-only `VISIBLE` index keyword
+removed), then run:
+
+```shell
+INTEGRATION_DB=1 DB_HOST=127.0.0.1 DB_PORT=3306 DB_USER=... DB_PASSWORD=... \
+DB_NAME=parents_it DB_DATABASE=parents_it npx jest tests/integration
+```

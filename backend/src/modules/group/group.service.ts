@@ -23,6 +23,7 @@ import type {
 } from './types/group.dto';
 import { MAX_RECORDS_PER_PAGE } from '../../config';
 import { getPageSize } from '../../utils/pagination';
+import { assertOwnedIds } from '../../utils/tenant-guard';
 
 export class GroupService {
     /**
@@ -107,6 +108,7 @@ export class GroupService {
         // Fetch members (with or without pagination based on context)
         const members = await groupRepository.findMembersWithFilters({
             group_id: groupId,
+            school_id: schoolId,
             email,
             student_number,
             limit,
@@ -116,6 +118,7 @@ export class GroupService {
         // Count members
         const totalMembers = await groupRepository.countMembersWithFilters({
             group_id: groupId,
+            school_id: schoolId,
             email,
             student_number,
         });
@@ -165,6 +168,10 @@ export class GroupService {
             throw new ApiError(400, 'group_name_already_exists');
         }
 
+        // Every student must belong to the admin's school (checked before
+        // the group is created)
+        const studentIds = await assertOwnedIds('student', students, schoolId);
+
         // Create group
         const groupId = await groupRepository.create({
             name,
@@ -174,19 +181,24 @@ export class GroupService {
 
         // Attach students
         const attachedMembers: any[] = [];
-        if (students && students.length > 0) {
+        if (studentIds.length > 0) {
             const validStudentIds = await groupRepository.findStudentsByIds(
-                students,
+                studentIds,
                 schoolId
             );
 
             if (validStudentIds.length > 0) {
-                await groupRepository.attachStudents(groupId, validStudentIds);
+                await groupRepository.attachStudents(
+                    groupId,
+                    validStudentIds,
+                    schoolId
+                );
 
                 // Get member details
                 const memberList = await groupRepository.findMembersWithFilters(
                     {
                         group_id: groupId,
+                        school_id: schoolId,
                     }
                 );
 
@@ -240,23 +252,31 @@ export class GroupService {
             }
         }
 
+        // Every student must belong to the admin's school. Checked before
+        // the group or its members are changed.
+        const studentIds =
+            students && Array.isArray(students)
+                ? await assertOwnedIds('student', students, schoolId)
+                : null;
+
         // Update group
         await groupRepository.update({
             id: groupId,
+            school_id: schoolId,
             name,
             sub_group_id: finalSubGroupId,
         });
 
         // Update students if provided
-        if (students && Array.isArray(students)) {
+        if (studentIds) {
             const existingMemberIds =
                 await groupRepository.getExistingMemberIds(groupId);
 
-            const insertStudentIds = students.filter(
+            const insertStudentIds = studentIds.filter(
                 id => !existingMemberIds.includes(id)
             );
             const deleteStudentIds = existingMemberIds.filter(
-                id => !students.includes(id)
+                id => !studentIds.includes(id)
             );
 
             if (deleteStudentIds.length > 0) {
@@ -264,7 +284,11 @@ export class GroupService {
             }
 
             if (insertStudentIds.length > 0) {
-                await groupRepository.addStudents(groupId, insertStudentIds);
+                await groupRepository.addStudents(
+                    groupId,
+                    insertStudentIds,
+                    schoolId
+                );
             }
         }
 

@@ -25,6 +25,7 @@ import type {
     ChangeStudentParentsResponse,
 } from './types/student.dto';
 import { config } from '../../config';
+import { assertOwnedIds } from '../../utils/tenant-guard';
 
 export class StudentService {
     constructor(private cognitoClient: any = Student) {}
@@ -110,7 +111,7 @@ export class StudentService {
 
         // Fetch parents and groups in parallel
         const [parents, groups] = await Promise.all([
-            studentRepository.findParentsByStudentId(studentId),
+            studentRepository.findParentsByStudentId(studentId, schoolId),
             studentRepository.findGroupsByStudentId(studentId, schoolId),
         ]);
 
@@ -142,6 +143,10 @@ export class StudentService {
         if (parents && Array.isArray(parents) && parents.length > 5) {
             throw new ApiError(400, 'maximum_5_parents_allowed');
         }
+
+        // Every parent must belong to the admin's school (checked before
+        // anything is written)
+        const parentIds = await assertOwnedIds('parent', parents, schoolId);
 
         // Check for duplicates
         const duplicate =
@@ -177,19 +182,26 @@ export class StudentService {
 
         // Attach parents
         const attachedParents: any[] = [];
-        if (parents && Array.isArray(parents) && parents.length > 0) {
+        if (parentIds.length > 0) {
             const availableParents =
-                await studentRepository.findAvailableParents(parents);
+                await studentRepository.findAvailableParents(
+                    parentIds,
+                    schoolId
+                );
 
             if (availableParents.length > 0) {
                 await studentRepository.attachParents(
                     studentId,
-                    availableParents
+                    availableParents,
+                    schoolId
                 );
 
                 // Get attached parent details
                 const parentList =
-                    await studentRepository.findParentsByStudentId(studentId);
+                    await studentRepository.findParentsByStudentId(
+                        studentId,
+                        schoolId
+                    );
                 attachedParents.push(...parentList);
             }
         }
@@ -308,8 +320,10 @@ export class StudentService {
         }
 
         // Get parents
-        const parents =
-            await studentRepository.findParentsByStudentId(studentId);
+        const parents = await studentRepository.findParentsByStudentId(
+            studentId,
+            schoolId
+        );
 
         return {
             student,
@@ -329,10 +343,9 @@ export class StudentService {
         newParentIds: number[];
     }> {
         const studentId = parseInt(request.id);
-        const { parents } = request;
 
         // Validate parent limit
-        if (parents.length > 5) {
+        if (request.parents.length > 5) {
             throw new ApiError(400, 'maximum_5_parents_allowed');
         }
 
@@ -342,6 +355,14 @@ export class StudentService {
         if (!student) {
             throw new ApiError(404, 'student_not_found');
         }
+
+        // Every requested parent must belong to the admin's school.
+        // Checked before any relationship is removed or added.
+        const parents = await assertOwnedIds(
+            'parent',
+            request.parents,
+            schoolId
+        );
 
         // Get existing parent IDs
         const existingParentIds =
@@ -355,16 +376,13 @@ export class StudentService {
             id => !parents.includes(id)
         );
 
-        // Remove old parents
-        if (removedParentIds.length > 0) {
-            await studentRepository.removeParents(studentId, removedParentIds);
-        }
-
-        // Add new parents
+        // Check the parent limit before changing anything, so a rejected
+        // request leaves the existing relationships untouched
         if (newParentIds.length > 0) {
-            // Check if any parents are at limit
-            const parentsAtLimit =
-                await studentRepository.findParentsAtLimit(newParentIds);
+            const parentsAtLimit = await studentRepository.findParentsAtLimit(
+                newParentIds,
+                schoolId
+            );
 
             if (parentsAtLimit.length > 0) {
                 throw new ApiError(
@@ -381,8 +399,20 @@ export class StudentService {
                     }
                 );
             }
+        }
 
-            await studentRepository.addParents(studentId, newParentIds);
+        // Remove old parents
+        if (removedParentIds.length > 0) {
+            await studentRepository.removeParents(studentId, removedParentIds);
+        }
+
+        // Add new parents
+        if (newParentIds.length > 0) {
+            await studentRepository.addParents(
+                studentId,
+                newParentIds,
+                schoolId
+            );
         }
 
         return {

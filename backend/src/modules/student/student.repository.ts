@@ -218,7 +218,10 @@ export class StudentRepository {
     /**
      * Find parents for a student
      */
-    async findParentsByStudentId(studentId: number): Promise<ParentInfo[]> {
+    async findParentsByStudentId(
+        studentId: number,
+        schoolId: number
+    ): Promise<ParentInfo[]> {
         return await DB.query(
             `SELECT 
                 pa.id,
@@ -230,9 +233,12 @@ export class StudentRepository {
             INNER JOIN Parent AS pa ON sp.parent_id = pa.id
             INNER JOIN Student AS st ON sp.student_id = st.id
             WHERE sp.student_id = :student_id
+              AND st.school_id = :school_id
+              AND pa.school_id = :school_id
             LIMIT :limit`,
             {
                 student_id: studentId,
+                school_id: schoolId,
                 limit: MAX_RECORDS_PER_PAGE,
             }
         );
@@ -324,20 +330,21 @@ export class StudentRepository {
      * Delete student and related records
      */
     async delete(id: number, schoolId: number): Promise<void> {
+        const ownStudent =
+            'student_id IN (SELECT id FROM Student WHERE id = :id AND school_id = :school_id)';
+        const params = { id, school_id: schoolId };
+
         // Delete group memberships
-        await DB.execute('DELETE FROM GroupMember WHERE student_id = :id', {
-            id,
-        });
+        await DB.execute(`DELETE FROM GroupMember WHERE ${ownStudent}`, params);
 
         // Delete parent relationships
-        await DB.execute('DELETE FROM StudentParent WHERE student_id = :id', {
-            id,
-        });
+        await DB.execute(
+            `DELETE FROM StudentParent WHERE ${ownStudent}`,
+            params
+        );
 
         // Delete post relationships
-        await DB.execute('DELETE FROM PostStudent WHERE student_id = :id', {
-            id,
-        });
+        await DB.execute(`DELETE FROM PostStudent WHERE ${ownStudent}`, params);
 
         // Delete student
         await DB.execute(
@@ -352,16 +359,22 @@ export class StudentRepository {
     /**
      * Find parents by IDs and check if they can accept more students
      */
-    async findAvailableParents(parentIds: number[]): Promise<number[]> {
+    async findAvailableParents(
+        parentIds: number[],
+        schoolId: number
+    ): Promise<number[]> {
+        if (parentIds.length === 0) return [];
+
         const result = await DB.query(
             `SELECT pa.id
             FROM Parent AS pa
             LEFT JOIN StudentParent AS sp on pa.id = sp.parent_id
-            WHERE pa.id IN (:parents)
+            WHERE pa.id IN (:parents) AND pa.school_id = :school_id
             GROUP BY pa.id
             HAVING COUNT(sp.student_id) < 5`,
             {
                 parents: parentIds,
+                school_id: schoolId,
             }
         );
 
@@ -369,17 +382,29 @@ export class StudentRepository {
     }
 
     /**
-     * Attach parents to student
+     * Attach parents to student.
+     * Only rows where both the student and the parent belong to `schoolId`
+     * are inserted, so foreign IDs can never be linked.
      */
-    async attachParents(studentId: number, parentIds: number[]): Promise<void> {
+    async attachParents(
+        studentId: number,
+        parentIds: number[],
+        schoolId: number
+    ): Promise<void> {
         if (parentIds.length === 0) return;
 
-        const values = parentIds
-            .map(parentId => `(${parentId}, ${studentId})`)
-            .join(', ');
-
-        await DB.execute(
-            `INSERT INTO StudentParent (parent_id, student_id) VALUES ${values}`
+        await DB.query(
+            `INSERT INTO StudentParent (parent_id, student_id)
+            SELECT pa.id, st.id
+            FROM Parent AS pa
+            INNER JOIN Student AS st
+                ON st.id = :student_id AND st.school_id = :school_id
+            WHERE pa.id IN (:parent_ids) AND pa.school_id = :school_id`,
+            {
+                student_id: studentId,
+                parent_ids: parentIds,
+                school_id: schoolId,
+            }
         );
     }
 
@@ -427,29 +452,23 @@ export class StudentRepository {
     }
 
     /**
-     * Add parents to student
+     * Add parents to student (school-scoped, see attachParents)
      */
-    async addParents(studentId: number, parentIds: number[]): Promise<void> {
-        if (parentIds.length === 0) return;
-
-        const insertData = parentIds.map(parentId => ({
-            student_id: studentId,
-            parent_id: parentId,
-        }));
-
-        const valuesString = insertData
-            .map(item => `(${item.student_id}, ${item.parent_id})`)
-            .join(', ');
-
-        await DB.query(
-            `INSERT INTO StudentParent (student_id, parent_id) VALUES ${valuesString}`
-        );
+    async addParents(
+        studentId: number,
+        parentIds: number[],
+        schoolId: number
+    ): Promise<void> {
+        await this.attachParents(studentId, parentIds, schoolId);
     }
 
     /**
      * Check if parents exceed student limit
      */
-    async findParentsAtLimit(parentIds: number[]): Promise<
+    async findParentsAtLimit(
+        parentIds: number[],
+        schoolId: number
+    ): Promise<
         Array<{
             id: number;
             given_name: string;
@@ -461,10 +480,11 @@ export class StudentRepository {
             `SELECT pa.id, COUNT(sp.student_id) as student_count
             FROM Parent AS pa
             LEFT JOIN StudentParent AS sp on pa.id = sp.parent_id
-            WHERE pa.id IN (:parents)
+            WHERE pa.id IN (:parents) AND pa.school_id = :school_id
             GROUP BY pa.id`,
             {
                 parents: parentIds,
+                school_id: schoolId,
             }
         );
 
@@ -479,9 +499,10 @@ export class StudentRepository {
         return await DB.query(
             `SELECT id, given_name, family_name, email
             FROM Parent
-            WHERE id IN (:parentIds)`,
+            WHERE id IN (:parentIds) AND school_id = :school_id`,
             {
                 parentIds: parentsAtLimit,
+                school_id: schoolId,
             }
         );
     }

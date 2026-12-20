@@ -49,6 +49,7 @@ export interface GroupListFilters {
 
 export interface MemberListFilters {
     group_id: number;
+    school_id: number;
     email?: string;
     student_number?: string;
     limit?: number;
@@ -63,6 +64,7 @@ export interface CreateGroupData {
 
 export interface UpdateGroupData {
     id: number;
+    school_id: number;
     name: string;
     sub_group_id: number | null;
 }
@@ -174,11 +176,13 @@ export class GroupRepository {
     async findMembersWithFilters(
         filters: MemberListFilters
     ): Promise<StudentMember[]> {
-        const { group_id, email, student_number, limit, offset } = filters;
+        const { group_id, school_id, email, student_number, limit, offset } =
+            filters;
 
         const whereConditions: string[] = [];
         const params: any = {
             group_id,
+            school_id,
         };
 
         if (email) {
@@ -200,7 +204,7 @@ export class GroupRepository {
             st.student_number, st.given_name, st.family_name, st.cohort
         FROM GroupMember AS gm
         INNER JOIN Student AS st ON gm.student_id = st.id
-        WHERE gm.group_id = :group_id ${whereClause}
+        WHERE gm.group_id = :group_id AND st.school_id = :school_id ${whereClause}
         ORDER BY gm.id DESC`;
 
         if (limit !== undefined && offset !== undefined) {
@@ -218,11 +222,12 @@ export class GroupRepository {
     async countMembersWithFilters(
         filters: Omit<MemberListFilters, 'limit' | 'offset'>
     ): Promise<number> {
-        const { group_id, email, student_number } = filters;
+        const { group_id, school_id, email, student_number } = filters;
 
         const whereConditions: string[] = [];
         const params: any = {
             group_id,
+            school_id,
         };
 
         if (email) {
@@ -243,7 +248,7 @@ export class GroupRepository {
             `SELECT COUNT(*) as total
             FROM GroupMember as gm
             INNER JOIN Student AS st ON gm.student_id = st.id
-            WHERE gm.group_id = :group_id ${whereClause}`,
+            WHERE gm.group_id = :group_id AND st.school_id = :school_id ${whereClause}`,
             params
         );
 
@@ -308,7 +313,7 @@ export class GroupRepository {
         await DB.execute(
             `UPDATE StudentGroup 
             SET name = :name, sub_group_id = :sub_group_id 
-            WHERE id = :id`,
+            WHERE id = :id AND school_id = :school_id`,
             data
         );
     }
@@ -317,15 +322,15 @@ export class GroupRepository {
      * Delete group and related records
      */
     async delete(id: number, schoolId: number): Promise<void> {
+        const ownGroup =
+            'group_id IN (SELECT id FROM StudentGroup WHERE id = :id AND school_id = :school_id)';
+        const params = { id, school_id: schoolId };
+
         // Delete group members
-        await DB.execute('DELETE FROM GroupMember WHERE group_id = :id', {
-            id,
-        });
+        await DB.execute(`DELETE FROM GroupMember WHERE ${ownGroup}`, params);
 
         // Delete post-student relationships
-        await DB.execute('DELETE FROM PostStudent WHERE group_id = :id', {
-            id,
-        });
+        await DB.execute(`DELETE FROM PostStudent WHERE ${ownGroup}`, params);
 
         // Delete group
         await DB.execute(
@@ -356,17 +361,30 @@ export class GroupRepository {
     }
 
     /**
-     * Attach students to group
+     * Attach students to group.
+     * Only rows where both the group and the student belong to `schoolId`
+     * are inserted, so foreign IDs can never be linked.
      */
-    async attachStudents(groupId: number, studentIds: number[]): Promise<void> {
+    async attachStudents(
+        groupId: number,
+        studentIds: number[],
+        schoolId: number
+    ): Promise<void> {
         if (studentIds.length === 0) return;
 
-        for (const studentId of studentIds) {
-            await DB.execute(
-                `INSERT INTO GroupMember (student_id, group_id) VALUES (:student_id, :group_id)`,
-                { student_id: studentId, group_id: groupId }
-            );
-        }
+        await DB.query(
+            `INSERT INTO GroupMember (student_id, group_id)
+            SELECT st.id, sg.id
+            FROM Student AS st
+            INNER JOIN StudentGroup AS sg
+                ON sg.id = :group_id AND sg.school_id = :school_id
+            WHERE st.id IN (:student_ids) AND st.school_id = :school_id`,
+            {
+                group_id: groupId,
+                student_ids: studentIds,
+                school_id: schoolId,
+            }
+        );
     }
 
     /**
@@ -409,17 +427,14 @@ export class GroupRepository {
     }
 
     /**
-     * Add students to group
+     * Add students to group (school-scoped, see attachStudents)
      */
-    async addStudents(groupId: number, studentIds: number[]): Promise<void> {
-        if (studentIds.length === 0) return;
-
-        for (const studentId of studentIds) {
-            await DB.execute(
-                `INSERT INTO GroupMember (student_id, group_id) VALUES (:student_id, :group_id)`,
-                { student_id: studentId, group_id: groupId }
-            );
-        }
+    async addStudents(
+        groupId: number,
+        studentIds: number[],
+        schoolId: number
+    ): Promise<void> {
+        await this.attachStudents(groupId, studentIds, schoolId);
     }
 
     /**

@@ -26,6 +26,7 @@ import type {
     DeleteMultiplePostsResponse,
 } from './types/post.dto';
 import { getPageSize } from '../../utils/pagination';
+import { assertOwnedIds } from '../../utils/tenant-guard';
 import {
     collectImageInputs,
     isSafeUploadedImageName,
@@ -115,6 +116,19 @@ export class PostService {
 
         const shouldAttachParents = audience === 'parents';
 
+        // Every recipient must belong to the admin's school. Checked before
+        // any image is stored or any row is written.
+        const studentIds = await assertOwnedIds(
+            'student',
+            Array.isArray(students) ? students : [],
+            schoolId
+        );
+        const groupIds = await assertOwnedIds(
+            'group',
+            Array.isArray(groups) ? groups : [],
+            schoolId
+        );
+
         const imageNames = await resolveImageInputs(
             collectImageInputs(image, images)
         );
@@ -144,7 +158,7 @@ export class PostService {
                     poll.options
                 );
             } catch (error) {
-                await postRepository.delete(postId);
+                await postRepository.delete(postId, schoolId);
                 throw error;
             }
         }
@@ -152,10 +166,10 @@ export class PostService {
         await postRepository.insertImages(postId, imageNames);
 
         // Link individual students
-        if (students && Array.isArray(students) && students.length > 0) {
+        if (studentIds.length > 0) {
             const studentList = (await DB.query(
                 `SELECT st.id FROM Student AS st WHERE st.id IN (:students) AND st.school_id = :school_id`,
-                { students, school_id: schoolId }
+                { students: studentIds, school_id: schoolId }
             )) as { id: number }[];
 
             if (studentList.length > 0) {
@@ -167,8 +181,12 @@ export class PostService {
 
                     if (shouldAttachParents) {
                         const studentParents = (await DB.query(
-                            `SELECT sp.parent_id FROM StudentParent AS sp WHERE sp.student_id = :student_id`,
-                            { student_id: student.id }
+                            `SELECT sp.parent_id
+                             FROM StudentParent AS sp
+                             INNER JOIN Parent AS pa ON pa.id = sp.parent_id
+                             WHERE sp.student_id = :student_id
+                               AND pa.school_id = :school_id`,
+                            { student_id: student.id, school_id: schoolId }
                         )) as { parent_id: number }[];
 
                         if (studentParents.length > 0) {
@@ -193,13 +211,6 @@ export class PostService {
         }
 
         // Link groups (and descendants)
-        const groupIds =
-            groups && Array.isArray(groups)
-                ? groups
-                      .map((id: any) => parseInt(id, 10))
-                      .filter((id: number) => !isNaN(id))
-                : [];
-
         if (groupIds.length > 0) {
             const allGroupIds = await getAllDescendantGroupIds(
                 groupIds,
@@ -208,8 +219,12 @@ export class PostService {
 
             if (allGroupIds.length > 0) {
                 const studentList = (await DB.query(
-                    `SELECT gm.student_id, gm.group_id FROM GroupMember AS gm WHERE gm.group_id IN (:groups)`,
-                    { groups: allGroupIds }
+                    `SELECT gm.student_id, gm.group_id
+                     FROM GroupMember AS gm
+                     INNER JOIN Student AS st ON st.id = gm.student_id
+                     WHERE gm.group_id IN (:groups)
+                       AND st.school_id = :school_id`,
+                    { groups: allGroupIds, school_id: schoolId }
                 )) as { student_id: number; group_id: number }[];
 
                 if (studentList.length > 0) {
@@ -240,8 +255,15 @@ export class PostService {
 
                         if (studentIdsForParentQuery.length > 0) {
                             const allParents = (await DB.query(
-                                `SELECT student_id, parent_id FROM StudentParent WHERE student_id IN (:studentIds)`,
-                                { studentIds: studentIdsForParentQuery }
+                                `SELECT sp.student_id, sp.parent_id
+                                 FROM StudentParent AS sp
+                                 INNER JOIN Parent AS pa ON pa.id = sp.parent_id
+                                 WHERE sp.student_id IN (:studentIds)
+                                   AND pa.school_id = :school_id`,
+                                {
+                                    studentIds: studentIdsForParentQuery,
+                                    school_id: schoolId,
+                                }
                             )) as { student_id: number; parent_id: number }[];
 
                             if (allParents.length > 0) {
@@ -514,7 +536,7 @@ export class PostService {
         ]);
         await this.deleteStoredImages(storedImages);
 
-        await postRepository.delete(postId);
+        await postRepository.delete(postId, schoolId);
 
         return {
             message: 'postDeleted',
@@ -868,15 +890,14 @@ export class PostService {
             throw new ApiError(403, 'Forbidden');
         }
 
-        // Keep only recipients that belong to this school
-        const ownStudentIds = await postRepository.filterStudentIdsBySchool(
+        // Every recipient must belong to the admin's school. Checked before
+        // the existing recipients are removed.
+        const ownStudentIds = await assertOwnedIds(
+            'student',
             studentIds,
             schoolId
         );
-        const ownGroupIds = await postRepository.filterGroupIdsBySchool(
-            groupIds,
-            schoolId
-        );
+        const ownGroupIds = await assertOwnedIds('group', groupIds, schoolId);
 
         try {
             // Start transaction
@@ -886,39 +907,33 @@ export class PostService {
             await postRepository.deletePostStudents(postId);
             await postRepository.deletePostGroups(postId);
 
-            // Get all student IDs from groups (including descendants)
-            const allGroupStudentIds: Set<number> = new Set();
-            for (const groupId of ownGroupIds) {
-                const descendantGroupIds = await getAllDescendantGroupIds(
-                    [groupId],
-                    schoolId
-                );
-                const allGroupIds = [groupId, ...descendantGroupIds];
+            // Individual students
+            await postRepository.insertPostStudents(
+                postId,
+                ownStudentIds,
+                schoolId
+            );
 
-                for (const gId of allGroupIds) {
-                    const { students } = await postRepository.findGroupStudents(
-                        postId,
-                        gId,
-                        1,
-                        10000,
-                        {}
-                    );
-                    students.forEach(s => allGroupStudentIds.add(s.id));
-                }
-            }
-
-            // Combine individual students with group students
-            const allStudentIds = [
-                ...new Set([...ownStudentIds, ...allGroupStudentIds]),
-            ];
-
-            // Insert new relationships
-            await postRepository.insertPostStudents(postId, allStudentIds);
-            await postRepository.insertPostGroups(postId, ownGroupIds);
+            // Group members (including descendant groups), same layout as
+            // createPost: one PostStudent row per member with its group_id
+            const allGroupIds = await getAllDescendantGroupIds(
+                ownGroupIds,
+                schoolId
+            );
+            await postRepository.insertGroupPostStudents(
+                postId,
+                allGroupIds,
+                schoolId
+            );
+            await postRepository.insertPostGroups(
+                postId,
+                ownGroupIds,
+                schoolId
+            );
 
             // Rebuild post parents only for parent audience
             if (post.audience === 'parents') {
-                await postRepository.insertPostParents(postId);
+                await postRepository.insertPostParents(postId, schoolId);
             }
 
             // Commit transaction
