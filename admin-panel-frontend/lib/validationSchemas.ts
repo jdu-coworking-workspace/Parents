@@ -28,7 +28,7 @@ export const commonValidation = {
       .max(10)
       .refine((v) => !/\s/.test(v), { message: t("NoSpacesAllowed") }),
 
-  cohort: z.coerce.number().int().positive().optional(),
+  cohort: z.coerce.number<number>().int().positive().optional(),
 
   title: z.string().min(1),
   description: z.string().min(1),
@@ -60,7 +60,7 @@ export const uploadValidation = {
     .regex(/^[a-zA-Z0-9-]+$/),
 
   kintoneDomain: z.enum(["cybozu.com", "kintone.com", "cybozu-dev.com"], {
-    errorMap: () => ({ message: "kintone_domain_invalid" }),
+    error: () => "kintone_domain_invalid",
   }),
 
   kintoneToken: z.string().min(10).max(100),

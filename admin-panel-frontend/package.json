@@ -18,7 +18,7 @@
     "@dnd-kit/modifiers": "^9.0.0",
     "@dnd-kit/sortable": "^10.0.0",
     "@dnd-kit/utilities": "^3.2.2",
-    "@hookform/resolvers": "^3.10.0",
+    "@hookform/resolvers": "^5.9.2",
     "@mdx-js/mdx": "^3.1.1",
     "@mdx-js/react": "^3.1.1",
     "@parcel/watcher": "^2.5.6",
@@ -52,7 +52,7 @@
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "gray-matter": "^4.0.3",
-    "html-react-parser": "^5.2.1",
+    "html-react-parser": "^6.1.14",
     "input-otp": "^1.4.2",
     "linkify-it": "^5.0.2",
     "lucide-react": "^0.379.0",
@@ -63,13 +63,13 @@
     "react": "^18",
     "react-day-picker": "^8.10.1",
     "react-dom": "^18",
-    "react-hook-form": "^7.51.5",
+    "react-hook-form": "^7.94.0",
     "react-phone-number-input": "^3.4.12",
     "sharp": "^0.35.6",
     "tailwind-merge": "^2.3.0",
     "tailwindcss-animate": "^1.0.7",
     "tlds": "^1.261.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/linkify-it": "^5.0.0",

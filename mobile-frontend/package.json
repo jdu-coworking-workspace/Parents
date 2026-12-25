@@ -90,7 +90,11 @@
     "@rneui/themed": {
       "@rneui/base": "4.0.0-rc.8"
     },
-    "cross-spawn": "7.1.2"
+    "cross-spawn": "7.1.2",
+    "minimatch@>=7.0.0": "^11.0.23",
+    "glob@>=9.0.0": "^14.0.9",
+    "test-exclude": "^8.0.0",
+    "parse5": "^8.1.1"
   },
   "expo": {
     "doctor": {
