@@ -1,7 +1,8 @@
 import request from 'supertest';
 import createApp from '../src/createApp';
-import { Parent, Student } from '../src/utils/cognito-client';
+import { Admin, Parent, Student } from '../src/utils/cognito-client';
 import { MockCognitoClient } from '../src/utils/mock-cognito-client';
+import { OTP_SEND_MAX } from '../src/middlewares/otpSendLimiter';
 
 jest.mock('../src/utils/db-client', () => ({
     __esModule: true,
@@ -97,5 +98,59 @@ describe('mobile authentication message privacy', () => {
         expect(known.status).toBe(200);
         expect(known.body).toEqual(unknown.body);
         expect(known.body).not.toHaveProperty('phone_number');
+    });
+
+    test('admin password recovery responds generically and enforces per-email send rate limit', async () => {
+        let adminExists = false;
+        DB.query.mockImplementation(async (sql: string) => {
+            if (sql.includes('FROM Admin')) {
+                return adminExists
+                    ? [{ id: 1, email: 'admin@example.com' }]
+                    : [];
+            }
+            return [];
+        });
+        jest.spyOn(Admin, 'checkUserVerificationStatus').mockResolvedValue({
+            phoneVerified: true,
+            emailVerified: true,
+        });
+        jest.spyOn(Admin, 'forgotPassword').mockResolvedValue({
+            message: 'sent',
+        });
+        jest.spyOn(
+            MockCognitoClient,
+            'checkUserVerificationStatus'
+        ).mockResolvedValue({ phoneVerified: true, emailVerified: true });
+        jest.spyOn(MockCognitoClient, 'forgotPassword').mockResolvedValue({
+            message: 'sent',
+        });
+
+        const app = createApp();
+        const unknown = await request(app)
+            .post('/admin-panel/forgot-password-initiate')
+            .send({ email: 'Admin@Example.com' });
+        adminExists = true;
+        const known = await request(app)
+            .post('/admin-panel/forgot-password-initiate')
+            .send({ email: ' admin@example.com ' });
+
+        expect(unknown.status).toBe(200);
+        expect(known.status).toBe(200);
+        expect(known.body).toEqual(unknown.body);
+
+        for (let i = 2; i < OTP_SEND_MAX; i++) {
+            await request(app)
+                .post('/admin-panel/forgot-password-initiate')
+                .send({ email: 'admin@example.com' })
+                .expect(200);
+        }
+
+        const blocked = await request(app)
+            .post('/admin-panel/forgot-password-initiate')
+            .send({ email: 'ADMIN@EXAMPLE.COM' });
+
+        expect(blocked.status).toBe(429);
+        expect(blocked.body.error).toBe('too_many_otp_send_requests');
+        expect(blocked.body.message_key).toBe('tooManyAttempts');
     });
 });

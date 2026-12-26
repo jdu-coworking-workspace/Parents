@@ -120,44 +120,40 @@ export class AuthService {
     ): Promise<ForgotPasswordInitiateResponse> {
         const { email } = request;
 
-        if (!email) {
+        if (!email || !email.trim()) {
             throw { status: 400, message: 'EmailRequired' };
         }
 
-        const admin = await this.repository.findAdminByEmail(email);
+        const normalizedEmail = email.trim().toLowerCase();
+        const genericResponse = {
+            message:
+                'If this email is registered, a verification code has been sent.',
+        };
+
+        const admin = await this.repository.findAdminByEmail(normalizedEmail);
         if (!admin) {
-            throw { status: 404, message: 'UserNotFound' };
+            return genericResponse;
         }
 
-        let isVerified;
+        // Keep the public response identical for known and unknown emails.
         try {
-            isVerified =
-                await this.cognitoClient.checkUserVerificationStatus(email);
-        } catch (err) {
-            console.error('Failed to check verification status:', err);
-            throw { status: 500, message: 'InternalServerError' };
-        }
-
-        if (!isVerified.emailVerified) {
-            throw { status: 400, message: 'EmailNotVerified' };
-        }
-
-        try {
-            const result = await this.cognitoClient.forgotPassword(email);
-            return { message: result.message };
-        } catch (err: any) {
-            console.error('Cognito forgot password error:', err);
-
-            if (
-                err.status === 400 ||
-                err.status === 401 ||
-                err.status === 429
-            ) {
-                throw { status: err.status, message: err.message };
+            const isVerified =
+                await this.cognitoClient.checkUserVerificationStatus(
+                    normalizedEmail
+                );
+            if (!isVerified.emailVerified) {
+                console.warn('Admin password recovery email is not verified');
+                return genericResponse;
             }
 
-            throw { status: 500, message: 'ForgotPasswordInitiateError' };
+            await this.cognitoClient.forgotPassword(normalizedEmail);
+        } catch (err: any) {
+            console.warn('Admin password recovery message delivery failed', {
+                errorName: err?.name ?? 'unknown',
+            });
         }
+
+        return genericResponse;
     }
 
     async forgotPasswordConfirm(

@@ -51,6 +51,7 @@ export class AuthErrorHandler {
     // Check for specific error patterns in the message
     if (
       lowerMessage.includes('too many') ||
+      lowerMessage.includes('too_many') ||
       lowerMessage.includes('rate limit')
     ) {
       return {

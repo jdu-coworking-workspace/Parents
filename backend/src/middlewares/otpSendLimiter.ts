@@ -62,6 +62,9 @@ export function createOtpSendLimiter(options: {
                 value
             );
         },
-        message: { error: 'too_many_otp_send_requests' },
+        message: {
+            error: 'too_many_otp_send_requests',
+            message_key: 'tooManyAttempts',
+        },
     });
 }

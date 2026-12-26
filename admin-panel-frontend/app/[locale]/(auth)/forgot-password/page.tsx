@@ -94,9 +94,13 @@ export default function ForgotPasswordPage() {
       setNewPasswordError(null);
     },
     onError: (error) => {
+      const description =
+        error?.message === "too_many_otp_send_requests"
+          ? t("TooManyRequests")
+          : error?.message || t("VerificationSendError");
       toast({
         title: t("Error"),
-        description: error?.message || t("VerificationSendError"),
+        description,
         variant: "destructive",
       });
     },

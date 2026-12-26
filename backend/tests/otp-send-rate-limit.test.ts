@@ -40,6 +40,7 @@ describe('OTP message send rate limit', () => {
 
         expect(blocked.status).toBe(429);
         expect(blocked.body.error).toBe('too_many_otp_send_requests');
+        expect(blocked.body.message_key).toBe('tooManyAttempts');
         expect(sendCount).toBe(OTP_SEND_MAX);
 
         await request(app)

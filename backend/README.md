@@ -96,10 +96,11 @@ a separate AWS storage service. Before deploying to an existing database, apply
 the table from `database.sql`. The Lambda uses its existing MySQL credentials.
 Database errors fail requests closed rather than falling back to per-instance memory.
 
-Mobile authentication message sends also have a shared limit of 5 attempts per
-15 minutes for each phone number or email address. This covers Parent OTP login and
-SMS password recovery, plus Student temporary-password email and password-recovery
-email. Identifier buckets are normalized and keyed with a digest; raw phone numbers
+Authentication message sends also have a shared limit of 5 attempts per
+15 minutes for each phone number or email address. This covers mobile Parent OTP
+login and SMS password recovery, mobile Student temporary-password email and
+password-recovery email, and Admin Panel password-recovery email. Identifier
+buckets are normalized and keyed with a digest; raw phone numbers
 and email addresses are not used as stored rate-limit keys. These limits are
 additional to the existing IP-based authentication limits. Message-send endpoints
 return generic responses so account existence is not disclosed.
