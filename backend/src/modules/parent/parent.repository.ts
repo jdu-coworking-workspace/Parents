@@ -94,6 +94,8 @@ export interface StudentForParent {
     family_name: string;
 }
 
+type SchoolId = number | string;
+
 class ParentRepository {
     /**
      * Find parents by IDs and school ID
@@ -247,7 +249,8 @@ class ParentRepository {
      * Find students by parent IDs
      */
     async findStudentsByParentIds(
-        parentIds: number[]
+        parentIds: number[],
+        schoolId: SchoolId
     ): Promise<Array<StudentBasicInfo & { parent_id: number }>> {
         if (parentIds.length === 0) return [];
 
@@ -262,9 +265,9 @@ class ParentRepository {
                 st.student_number
             FROM StudentParent sp
             INNER JOIN Student st ON st.id = sp.student_id
-            WHERE sp.parent_id IN (:ids)
+            WHERE sp.parent_id IN (:ids) AND st.school_id = :school_id
             LIMIT :limit`,
-            { ids: parentIds, limit: MAX_RECORDS_PER_PAGE }
+            { ids: parentIds, school_id: schoolId, limit: MAX_RECORDS_PER_PAGE }
         );
     }
 
@@ -300,7 +303,8 @@ class ParentRepository {
      * Find students by parent ID
      */
     async findStudentsByParentId(
-        parentId: number
+        parentId: number,
+        schoolId: SchoolId
     ): Promise<StudentBasicInfo[]> {
         return await DB.query(
             `SELECT
@@ -312,10 +316,11 @@ class ParentRepository {
                 st.student_number
             FROM StudentParent AS sp
             INNER JOIN Student AS st ON sp.student_id = st.id
-            WHERE sp.parent_id = :parent_id
+            WHERE sp.parent_id = :parent_id AND st.school_id = :school_id
             LIMIT :limit`,
             {
                 parent_id: parentId,
+                school_id: schoolId,
                 limit: MAX_RECORDS_PER_PAGE,
             }
         );
@@ -353,16 +358,20 @@ class ParentRepository {
     /**
      * List a parent's student numbers for CSV export
      */
-    async findStudentNumbersByParentId(parentId: number): Promise<string[]> {
+    async findStudentNumbersByParentId(
+        parentId: number,
+        schoolId: SchoolId
+    ): Promise<string[]> {
         const rows = await DB.query(
             `SELECT
                 st.student_number
             FROM StudentParent AS sp
             INNER JOIN Student AS st ON sp.student_id = st.id
-            WHERE sp.parent_id = :parent_id
+            WHERE sp.parent_id = :parent_id AND st.school_id = :school_id
             LIMIT :limit`,
             {
                 parent_id: parentId,
+                school_id: schoolId,
                 limit: MAX_RECORDS_PER_PAGE + 1,
             }
         );
@@ -403,16 +412,21 @@ class ParentRepository {
     /**
      * Update parent data
      */
-    async update(parentId: number, data: UpdateParentData): Promise<void> {
+    async update(
+        parentId: number,
+        schoolId: SchoolId,
+        data: UpdateParentData
+    ): Promise<void> {
         await DB.execute(
             `UPDATE Parent SET
                 email = :email,
                 family_name = :family_name,
                 given_name = :given_name
-            WHERE id = :id`,
+            WHERE id = :id AND school_id = :school_id`,
             {
                 ...data,
                 id: parentId,
+                school_id: schoolId,
             }
         );
     }
@@ -443,42 +457,60 @@ class ParentRepository {
     /**
      * Delete parent by ID
      */
-    async delete(parentId: number): Promise<void> {
-        await DB.execute('DELETE FROM Parent WHERE id = :id', {
-            id: parentId,
-        });
-    }
-
-    /**
-     * Find students by IDs
-     */
-    async findStudentsByIds(studentIds: number[]): Promise<StudentBasicInfo[]> {
-        if (studentIds.length === 0) return [];
-
-        return await DB.query(
-            `SELECT st.id, st.email, st.phone_number, st.given_name, st.family_name, st.student_number
-            FROM Student AS st
-            WHERE st.id IN (:students)`,
+    async delete(parentId: number, schoolId: SchoolId): Promise<void> {
+        await DB.execute(
+            'DELETE FROM Parent WHERE id = :id AND school_id = :school_id',
             {
-                students: studentIds,
+                id: parentId,
+                school_id: schoolId,
             }
         );
     }
 
     /**
-     * Attach students to parent
+     * Find students of a school by IDs
+     */
+    async findStudentsByIds(
+        studentIds: number[],
+        schoolId: SchoolId
+    ): Promise<StudentBasicInfo[]> {
+        if (studentIds.length === 0) return [];
+
+        return await DB.query(
+            `SELECT st.id, st.email, st.phone_number, st.given_name, st.family_name, st.student_number
+            FROM Student AS st
+            WHERE st.id IN (:students) AND st.school_id = :school_id`,
+            {
+                students: studentIds,
+                school_id: schoolId,
+            }
+        );
+    }
+
+    /**
+     * Attach students to parent.
+     * Only rows where both the parent and the student belong to `schoolId`
+     * are inserted, so foreign IDs can never be linked.
      */
     async attachStudents(
         parentId: number,
-        studentIds: number[]
+        studentIds: number[],
+        schoolId: SchoolId
     ): Promise<void> {
         if (studentIds.length === 0) return;
 
-        const values = studentIds
-            .map(studentId => `(${parentId}, ${studentId})`)
-            .join(', ');
-        await DB.execute(
-            `INSERT INTO StudentParent (parent_id, student_id) VALUES ${values}`
+        await DB.query(
+            `INSERT INTO StudentParent (parent_id, student_id)
+            SELECT pa.id, st.id
+            FROM Student AS st
+            INNER JOIN Parent AS pa
+                ON pa.id = :parent_id AND pa.school_id = :school_id
+            WHERE st.id IN (:student_ids) AND st.school_id = :school_id`,
+            {
+                parent_id: parentId,
+                student_ids: studentIds,
+                school_id: schoolId,
+            }
         );
     }
 
@@ -564,9 +596,10 @@ class ParentRepository {
             `SELECT st.id, st.given_name, st.family_name
             FROM StudentParent AS sp
             INNER JOIN Student AS st ON sp.student_id = st.id
-            WHERE sp.parent_id = :parent_id`,
+            WHERE sp.parent_id = :parent_id AND st.school_id = :school_id`,
             {
                 parent_id: parentId,
+                school_id: schoolId,
             }
         );
 
@@ -591,7 +624,8 @@ class ParentRepository {
             INNER JOIN Student AS st ON sp.student_id = st.id
             INNER JOIN Parent AS pa ON sp.parent_id = pa.id
             WHERE sp.parent_id = :parent_id
-            AND pa.school_id = :school_id`,
+            AND pa.school_id = :school_id
+            AND st.school_id = :school_id`,
             {
                 parent_id: parentId,
                 school_id: schoolId,
@@ -647,18 +681,14 @@ class ParentRepository {
     }
 
     /**
-     * Add students to parent
+     * Add students to parent (school-scoped, see attachStudents)
      */
-    async addStudents(parentId: number, studentIds: number[]): Promise<void> {
-        if (studentIds.length === 0) return;
-
-        const values = studentIds
-            .map(studentId => `(${studentId}, ${parentId})`)
-            .join(', ');
-        await DB.query(
-            `INSERT INTO StudentParent (student_id, parent_id)
-            VALUES ${values}`
-        );
+    async addStudents(
+        parentId: number,
+        studentIds: number[],
+        schoolId: SchoolId
+    ): Promise<void> {
+        await this.attachStudents(parentId, studentIds, schoolId);
     }
 }
 

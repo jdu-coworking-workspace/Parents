@@ -963,7 +963,11 @@ export class StudentModuleController implements IController {
             // Side effect: Synchronize posts for new parents
             if (newParentIds.length > 0) {
                 for (const parentId of newParentIds) {
-                    await syncronizePosts(parentId, parseInt(studentId));
+                    await syncronizePosts(
+                        parentId,
+                        parseInt(studentId),
+                        req.user.school_id
+                    );
                 }
             }
 

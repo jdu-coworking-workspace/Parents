@@ -191,6 +191,7 @@ export class AdminService {
             given_name,
             family_name,
             id: adminId,
+            school_id: schoolId,
         });
 
         return {
@@ -225,7 +226,7 @@ export class AdminService {
         await this.cognitoClient.delete(admin.email);
 
         // Delete from database
-        await adminRepository.delete(admin.id);
+        await adminRepository.delete(admin.id, schoolId);
 
         return {
             message: 'adminDeleted',

@@ -30,6 +30,22 @@ describe('Post Module Logic Tests', () => {
     const app = createApp();
 
     describe('POST /admin-panel/post/create', () => {
+        const DB = require('../src/utils/db-client').default;
+
+        // The recipients used in these tests belong to the admin's school:
+        // the school ownership check finds every requested ID.
+        beforeEach(() => {
+            DB.query.mockImplementation(async (sql: string, params: any) =>
+                /WHERE id IN \(:ids\) AND school_id = :school_id/.test(sql)
+                    ? params.ids.map((id: number) => ({ id }))
+                    : []
+            );
+        });
+
+        afterEach(() => {
+            DB.query.mockImplementation(async () => []);
+        });
+
         test('Should accept valid base64 image', async () => {
             const res = await request(app)
                 .post('/admin-panel/post/create')

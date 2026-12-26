@@ -24,6 +24,7 @@ import {
 } from '../../utils/csv-upload';
 import { ErrorKeys, createErrorResponse } from '../../utils/error-codes';
 import { syncronizePosts } from '../../utils/messageHelper';
+import { assertOwnedIds } from '../../utils/tenant-guard';
 import {
     GetParentsByIdsRequest,
     GetParentsByIdsResponse,
@@ -163,8 +164,10 @@ class ParentService {
         > = {};
 
         if (parentIds.length > 0) {
-            const students =
-                await parentRepository.findStudentsByParentIds(parentIds);
+            const students = await parentRepository.findStudentsByParentIds(
+                parentIds,
+                params.schoolId
+            );
             for (const student of students) {
                 if (!studentsByParent[student.parent_id]) {
                     studentsByParent[student.parent_id] = [];
@@ -205,7 +208,10 @@ class ParentService {
         // Repository calls
         const [parent, students] = await Promise.all([
             parentRepository.findById(params.parentId, params.schoolId),
-            parentRepository.findStudentsByParentId(parseInt(params.parentId)),
+            parentRepository.findStudentsByParentId(
+                parseInt(params.parentId),
+                params.schoolId
+            ),
         ]);
 
         if (!parent) {
@@ -280,8 +286,10 @@ class ParentService {
         > = {};
 
         if (parentIds.length > 0) {
-            const students =
-                await parentRepository.findStudentsByParentIds(parentIds);
+            const students = await parentRepository.findStudentsByParentIds(
+                parentIds,
+                params.schoolId
+            );
             for (const student of students) {
                 if (!studentsByParent[student.parent_id]) {
                     studentsByParent[student.parent_id] = [];
@@ -318,6 +326,17 @@ class ParentService {
     async createParent(
         params: CreateParentRequest
     ): Promise<CreateParentResponse> {
+        // Every student must belong to the admin's school. Checked before
+        // the Cognito account or any row is created.
+        const studentIds =
+            params.students && params.students.length <= 5
+                ? await assertOwnedIds(
+                      'student',
+                      params.students,
+                      params.schoolId
+                  )
+                : [];
+
         // Check for duplicates
         const duplicates = await parentRepository.findDuplicateByEmailOrPhone(
             params.email,
@@ -362,17 +381,17 @@ class ParentService {
 
         // Attach students if provided
         let attachedStudents: any[] = [];
-        if (
-            params.students &&
-            params.students.length > 0 &&
-            params.students.length <= 5
-        ) {
+        if (studentIds.length > 0) {
             const validStudents = await parentRepository.findStudentsByIds(
-                params.students
+                studentIds,
+                params.schoolId
             );
             if (validStudents.length > 0) {
-                const studentIds = validStudents.map(s => s.id);
-                await parentRepository.attachStudents(parentId, studentIds);
+                await parentRepository.attachStudents(
+                    parentId,
+                    validStudents.map(s => s.id),
+                    params.schoolId
+                );
                 attachedStudents = validStudents;
 
                 // Sync posts (external dependency - will be handled by controller/wrapper)
@@ -423,7 +442,7 @@ class ParentService {
         }
 
         // Update
-        await parentRepository.update(parent.id, {
+        await parentRepository.update(parent.id, params.schoolId, {
             email: params.email,
             given_name: params.given_name || '',
             family_name: params.family_name || '',
@@ -460,7 +479,7 @@ class ParentService {
         await this.cognitoClient.delete(`+${parent.phone_number}`);
 
         // Delete from database
-        await parentRepository.delete(parent.id);
+        await parentRepository.delete(parent.id, params.schoolId);
 
         return {
             message: 'parentDeleted',
@@ -649,17 +668,25 @@ class ParentService {
             throw ApiError.notFound('parent_not_found');
         }
 
+        // Every requested student must belong to the admin's school.
+        // Checked before any relationship is removed or added.
+        const students = await assertOwnedIds(
+            'student',
+            params.students,
+            params.schoolId
+        );
+
         // Get existing students
         const existingStudentIds = await parentRepository.getExistingStudentIds(
             parent.id
         );
 
         // Calculate changes
-        const newStudentIds = params.students.filter(
+        const newStudentIds = students.filter(
             id => !existingStudentIds.includes(id)
         );
         const removedStudentIds = existingStudentIds.filter(
-            id => !params.students.includes(id)
+            id => !students.includes(id)
         );
 
         // Remove students
@@ -669,7 +696,11 @@ class ParentService {
 
         // Add new students
         if (newStudentIds.length > 0) {
-            await parentRepository.addStudents(parent.id, newStudentIds);
+            await parentRepository.addStudents(
+                parent.id,
+                newStudentIds,
+                params.schoolId
+            );
             // Note: syncronizePosts will be called in controller
         }
 
@@ -677,6 +708,34 @@ class ParentService {
             message: 'Students changed successfully',
             newStudentIds, // Return for controller to sync posts
         };
+    }
+
+    /**
+     * Link students to a parent inside an open transaction.
+     * Only students and a parent of `schoolId` are linked.
+     */
+    private async linkStudentsInTransaction(
+        connection: Connection,
+        parentId: number,
+        studentIds: number[],
+        schoolId: string | number
+    ): Promise<void> {
+        if (studentIds.length === 0) return;
+
+        await DB.queryWithConnection(
+            connection,
+            `INSERT INTO StudentParent (parent_id, student_id)
+             SELECT pa.id, st.id
+             FROM Student AS st
+             INNER JOIN Parent AS pa
+                 ON pa.id = :parent_id AND pa.school_id = :school_id
+             WHERE st.id IN (:student_ids) AND st.school_id = :school_id`,
+            {
+                parent_id: parentId,
+                student_ids: studentIds,
+                school_id: schoolId,
+            }
+        );
     }
 
     /**
@@ -699,7 +758,8 @@ class ParentService {
             parents.map(async parent => {
                 const student_numbers =
                     await parentRepository.findStudentNumbersByParentId(
-                        parent.id
+                        parent.id,
+                        schoolId
                     );
                 if (student_numbers.length > MAX_RECORDS_PER_PAGE) {
                     throw new ApiError(413, 'too_many_records');
@@ -931,19 +991,25 @@ class ParentService {
                         if (row.student_numbers.length) {
                             const studs = await DB.queryWithConnection(
                                 connection,
-                                'SELECT id, student_number FROM Student WHERE student_number IN (:sns)',
-                                { sns: row.student_numbers }
+                                'SELECT id, student_number FROM Student WHERE student_number IN (:sns) AND school_id = :sid',
+                                {
+                                    sns: row.student_numbers,
+                                    sid: params.schoolId,
+                                }
                             );
                             if (studs.length) {
-                                const values = (studs as any[])
-                                    .map((s: any) => `(${s.id}, ${parentId})`)
-                                    .join(',');
-                                await DB.executeWithConnection(
+                                await this.linkStudentsInTransaction(
                                     connection,
-                                    `INSERT INTO StudentParent (student_id, parent_id) VALUES ${values}`
+                                    parentId,
+                                    (studs as any[]).map((s: any) => s.id),
+                                    params.schoolId
                                 );
                                 for (const s of studs as any[]) {
-                                    await syncronizePosts(parentId, s.id);
+                                    await syncronizePosts(
+                                        parentId,
+                                        s.id,
+                                        params.schoolId
+                                    );
                                 }
                             }
                         }
@@ -963,12 +1029,13 @@ class ParentService {
                         }
                         await DB.executeWithConnection(
                             connection,
-                            `UPDATE Parent SET phone_number = :phone, given_name = :given, family_name = :family WHERE id = :id`,
+                            `UPDATE Parent SET phone_number = :phone, given_name = :given, family_name = :family WHERE id = :id AND school_id = :sid`,
                             {
                                 phone: row.phone_number,
                                 given: row.given_name || '',
                                 family: row.family_name || '',
                                 id: pid,
+                                sid: params.schoolId,
                             }
                         );
                         const existingStuds = await DB.queryWithConnection(
@@ -989,7 +1056,8 @@ class ParentService {
                                 !row.student_numbers.includes(s.student_number)
                         );
                         if (toRemove.length) {
-                            await DB.executeWithConnection(
+                            // query (not execute) so the IN list is expanded
+                            await DB.queryWithConnection(
                                 connection,
                                 `DELETE FROM StudentParent WHERE parent_id = :pid AND student_id IN (:ids)`,
                                 {
@@ -1001,21 +1069,21 @@ class ParentService {
                         if (newTargets.length) {
                             const studs = await DB.queryWithConnection(
                                 connection,
-                                'SELECT id, student_number FROM Student WHERE student_number IN (:sns)',
-                                { sns: newTargets }
+                                'SELECT id, student_number FROM Student WHERE student_number IN (:sns) AND school_id = :sid',
+                                { sns: newTargets, sid: params.schoolId }
                             );
                             if (studs.length) {
-                                const values = (studs as any[])
-                                    .map((s: any) => `(${s.id}, ${pid})`)
-                                    .join(',');
-                                await DB.executeWithConnection(
+                                await this.linkStudentsInTransaction(
                                     connection,
-                                    `INSERT INTO StudentParent (student_id, parent_id) VALUES ${values}`
+                                    pid as number,
+                                    (studs as any[]).map((s: any) => s.id),
+                                    params.schoolId
                                 );
                                 for (const s of studs as any[]) {
                                     await syncronizePosts(
                                         pid as number,
-                                        s.id as number
+                                        s.id as number,
+                                        params.schoolId
                                     );
                                 }
                             }
@@ -1094,9 +1162,10 @@ class ParentService {
                 console.error('Error during cognito cleanup after rollback', e);
             }
 
+            console.error('Parent CSV upload failed:', e);
             return {
                 status: 500,
-                body: createErrorResponse(ErrorKeys.server_error, e.message),
+                body: createErrorResponse(ErrorKeys.server_error),
             };
         }
     }
@@ -1316,11 +1385,12 @@ class ParentService {
                     await DB.execute(
                         `UPDATE Parent
                          SET given_name = :given_name, family_name = :family_name
-                         WHERE id = :id`,
+                         WHERE id = :id AND school_id = :school_id`,
                         {
                             given_name: given_name || '',
                             family_name: family_name || '',
                             id: parentId,
+                            school_id: params.schoolId,
                         }
                     );
                 } else {
@@ -1347,9 +1417,10 @@ class ParentService {
 
                 // Attach student to parent by student_number
                 const existingStudent = await DB.query(
-                    `SELECT id FROM Student WHERE student_number = :student_number`,
+                    `SELECT id FROM Student WHERE student_number = :student_number AND school_id = :school_id`,
                     {
                         student_number,
+                        school_id: params.schoolId,
                     }
                 );
 
@@ -1367,17 +1438,19 @@ class ParentService {
 
                 await DB.execute(
                     `DELETE FROM StudentParent WHERE parent_id = :parent_id`,
-                    {
-                        parent_id: parentId,
-                        student_id: existingStudentId,
-                    }
+                    { parent_id: parentId }
                 );
-                await DB.execute(
-                    `INSERT INTO StudentParent (student_id, parent_id) VALUES (:student_id, :parent_id)`,
-                    { student_id: existingStudentId, parent_id: parentId }
+                await parentRepository.attachStudents(
+                    parentId,
+                    [existingStudentId],
+                    params.schoolId
                 );
 
-                await syncronizePosts(parentId, existingStudentId);
+                await syncronizePosts(
+                    parentId,
+                    existingStudentId,
+                    params.schoolId
+                );
             }
 
             if (errors.length > 0) {
@@ -1403,7 +1476,6 @@ class ParentService {
                 status: 500,
                 body: {
                     error: 'Internal server error',
-                    details: e.message,
                 },
             };
         }

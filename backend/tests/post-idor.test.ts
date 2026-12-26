@@ -121,9 +121,7 @@ describe('PA-26 Post API IDOR protection', () => {
                 return [];
             });
 
-            const res = await request(app).get(
-                '/admin-panel/post/10/students'
-            );
+            const res = await request(app).get('/admin-panel/post/10/students');
 
             expect(res.status).toBe(200);
             expect(res.body).toHaveProperty('students');
@@ -148,9 +146,7 @@ describe('PA-26 Post API IDOR protection', () => {
                 /FROM Post\b/.test(sql) ? [ownPost] : []
             );
 
-            const res = await request(app).get(
-                '/admin-panel/post/10/group/20'
-            );
+            const res = await request(app).get('/admin-panel/post/10/group/20');
 
             expect(res.status).toBe(404);
             expect(res.body.error).toBe('Group not found');
@@ -163,7 +159,39 @@ describe('PA-26 Post API IDOR protection', () => {
     });
 
     describe('recipients are restricted to the admin school', () => {
+        // Ownership check helper: school 1 owns only the IDs listed here
+        const ownedBySchool1 =
+            (owned: { student?: number[]; group?: number[] }) =>
+            async (sql: string, params: any) => {
+                if (/FROM Post\b/.test(sql) && /school_id/.test(sql)) {
+                    return [{ id: 5, audience: 'parents', school_id: 1 }];
+                }
+                if (
+                    /SELECT id FROM Student WHERE id IN \(:ids\) AND school_id = :school_id/.test(
+                        sql
+                    )
+                ) {
+                    return params.ids
+                        .filter((id: number) => owned.student?.includes(id))
+                        .map((id: number) => ({ id }));
+                }
+                if (
+                    /SELECT id FROM StudentGroup WHERE id IN \(:ids\) AND school_id = :school_id/.test(
+                        sql
+                    )
+                ) {
+                    return params.ids
+                        .filter((id: number) => owned.group?.includes(id))
+                        .map((id: number) => ({ id }));
+                }
+                return [];
+            };
+
         test('POST /create scopes students and groups by school', async () => {
+            DB.query.mockImplementation(
+                ownedBySchool1({ student: [2], group: [20] })
+            );
+
             const res = await request(app)
                 .post('/admin-panel/post/create')
                 .send({
@@ -182,53 +210,105 @@ describe('PA-26 Post API IDOR protection', () => {
             expect(studentCall[0]).toMatch(/st.school_id = :school_id/);
             expect(studentCall[1]).toEqual({ students: [2], school_id: 1 });
 
-            const groupCall = DB.query.mock.calls.find((c: any[]) =>
-                /FROM StudentGroup WHERE id IN \(:ids\)/.test(String(c[0]))
-            );
-            expect(groupCall[1]).toEqual({ ids: [20], school_id: 1 });
-
-            // Foreign group was dropped, so no members were loaded
             const memberCall = DB.query.mock.calls.find((c: any[]) =>
                 /FROM GroupMember/.test(String(c[0]))
             );
-            expect(memberCall).toBeUndefined();
+            expect(memberCall[0]).toMatch(/st.school_id = :school_id/);
+            expect(memberCall[1]).toEqual({ groups: [20], school_id: 1 });
         });
 
-        test('PUT /:id/sender drops students and groups of other schools', async () => {
-            DB.query.mockImplementation(async (sql: string) => {
-                if (/FROM Post\b/.test(sql)) {
-                    return [
-                        {
-                            id: 5,
-                            audience: 'parents',
-                            school_id: 1,
-                        },
-                    ];
-                }
-                if (/SELECT id FROM Student WHERE id IN/.test(sql)) {
-                    return [{ id: 1 }]; // only student 1 is in school 1
-                }
-                return [];
-            });
+        test.each([
+            ['student', { students: [2], groups: [] }, 'student_not_found'],
+            ['group', { students: [], groups: [20] }, 'group_not_found'],
+        ])(
+            'POST /create rejects a %s of another school before writing',
+            async (_kind, recipients, error) => {
+                DB.query.mockImplementation(ownedBySchool1({}));
+
+                const res = await request(app)
+                    .post('/admin-panel/post/create')
+                    .send({
+                        title: 'T',
+                        description: 'D',
+                        priority: 'high',
+                        ...recipients,
+                    });
+
+                expect(res.status).toBe(404);
+                expect(res.body.error).toBe(error);
+                expect(res.body.details).toBeUndefined();
+                expect(DB.execute).not.toHaveBeenCalled();
+            }
+        );
+
+        test('PUT /:id/sender rejects students of other schools before changing anything', async () => {
+            DB.query.mockImplementation(ownedBySchool1({ student: [1] }));
 
             const res = await request(app)
                 .put('/admin-panel/post/5/sender')
-                .send({ students: [1, 2], groups: [20] });
+                .send({ students: [1, 2], groups: [] });
+
+            expect(res.status).toBe(404);
+            expect(res.body.error).toBe('student_not_found');
+            const writes = allSql().filter(sql =>
+                /^\s*(INSERT|DELETE|START TRANSACTION)/i.test(sql)
+            );
+            expect(writes).toEqual([]);
+        });
+
+        test('PUT /:id/sender rejects groups of other schools', async () => {
+            DB.query.mockImplementation(ownedBySchool1({ student: [1] }));
+
+            const res = await request(app)
+                .put('/admin-panel/post/5/sender')
+                .send({ students: [1], groups: [20] });
+
+            expect(res.status).toBe(404);
+            expect(res.body.error).toBe('group_not_found');
+            expect(DB.execute).not.toHaveBeenCalled();
+        });
+
+        test('PUT /:id/sender inserts own recipients with school-scoped SQL', async () => {
+            DB.query.mockImplementation(
+                ownedBySchool1({ student: [1], group: [20] })
+            );
+
+            const res = await request(app)
+                .put('/admin-panel/post/5/sender')
+                .send({ students: [1], groups: [20] });
 
             expect(res.status).toBe(200);
 
-            const insert = DB.execute.mock.calls
-                .map((c: any[]) => String(c[0]))
-                .find((sql: string) =>
-                    /INSERT IGNORE INTO PostStudent/.test(sql)
-                );
-            expect(insert).toMatch(/\(5, 1\)/);
-            expect(insert).not.toMatch(/\(5, 2\)/);
+            const find = (re: RegExp) =>
+                DB.query.mock.calls.find((c: any[]) => re.test(String(c[0])));
 
-            const groupInsert = DB.execute.mock.calls
-                .map((c: any[]) => String(c[0]))
-                .find((sql: string) => /INTO GroupPost/.test(sql));
-            expect(groupInsert).toBeUndefined();
+            const studentInsert = find(
+                /INSERT INTO PostStudent \(post_id, student_id\)\s+SELECT/
+            );
+            expect(studentInsert[0]).toMatch(/st.school_id = :school_id/);
+            expect(studentInsert[0]).toMatch(/po.school_id = :school_id/);
+            expect(studentInsert[1]).toEqual({
+                post_id: 5,
+                student_ids: [1],
+                school_id: 1,
+            });
+
+            const memberInsert = find(
+                /INSERT INTO PostStudent \(post_id, student_id, group_id\)/
+            );
+            expect(memberInsert[0]).toMatch(/sg.school_id = :school_id/);
+            expect(memberInsert[0]).toMatch(/st.school_id = :school_id/);
+            expect(memberInsert[1]).toEqual({
+                post_id: 5,
+                group_ids: [20],
+                school_id: 1,
+            });
+
+            const parentInsert = DB.execute.mock.calls.find((c: any[]) =>
+                /INSERT IGNORE INTO PostParent/.test(String(c[0]))
+            );
+            expect(parentInsert[0]).toMatch(/pa.school_id = \?/);
+            expect(parentInsert[1]).toEqual([5, 1, 1]);
         });
     });
 

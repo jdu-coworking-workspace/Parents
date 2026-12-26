@@ -284,8 +284,11 @@ export class PostModuleController implements IController {
                             { post_id: postId, student_id: st.id }
                         );
                         const parents = await DB.query(
-                            `SELECT parent_id FROM StudentParent WHERE student_id = :sid`,
-                            { sid: st.id }
+                            `SELECT sp.parent_id
+                             FROM StudentParent AS sp
+                             INNER JOIN Parent AS pa ON pa.id = sp.parent_id
+                             WHERE sp.student_id = :sid AND pa.school_id = :school_id`,
+                            { sid: st.id, school_id: req.user.school_id }
                         );
                         if ((parents as any[]).length) {
                             const values = (parents as any[])
@@ -308,8 +311,11 @@ export class PostModuleController implements IController {
                     );
                     for (const g of groups as any[]) {
                         const members = await DB.query(
-                            `SELECT student_id FROM GroupMember WHERE group_id = :gid`,
-                            { gid: g.id }
+                            `SELECT gm.student_id
+                             FROM GroupMember AS gm
+                             INNER JOIN Student AS st ON st.id = gm.student_id
+                             WHERE gm.group_id = :gid AND st.school_id = :school_id`,
+                            { gid: g.id, school_id: req.user.school_id }
                         );
                         for (const mem of members as any[]) {
                             const post_student = await DB.execute(
@@ -321,8 +327,14 @@ export class PostModuleController implements IController {
                                 }
                             );
                             const parents = await DB.query(
-                                `SELECT parent_id FROM StudentParent WHERE student_id = :sid`,
-                                { sid: mem.student_id }
+                                `SELECT sp.parent_id
+                                 FROM StudentParent AS sp
+                                 INNER JOIN Parent AS pa ON pa.id = sp.parent_id
+                                 WHERE sp.student_id = :sid AND pa.school_id = :school_id`,
+                                {
+                                    sid: mem.student_id,
+                                    school_id: req.user.school_id,
+                                }
                             );
                             if ((parents as any[]).length) {
                                 const values = (parents as any[])
