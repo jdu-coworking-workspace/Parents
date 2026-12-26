@@ -5,8 +5,9 @@
  * Thin controller - delegates to service layer
  */
 
-import { Router, Response, NextFunction } from 'express';
+import express, { Router, Response, NextFunction } from 'express';
 import { ExtendedRequest, verifyToken } from '../../middlewares/auth';
+import { MAX_REQUEST_BODY_BYTES } from '../../config';
 import { IController } from '../../utils/icontroller';
 import { postService } from './post.service';
 import { ApiError } from '../../errors/ApiError';
@@ -55,7 +56,12 @@ export class PostModuleController implements IController {
 
         // ==================== CRUD Operations (non-dynamic routes first) ====================
         this.router.post('/create', verifyToken, this.createPost);
-        this.router.post('/image', verifyToken, this.uploadPostImage);
+        this.router.post(
+            '/image',
+            verifyToken,
+            express.json({ limit: MAX_REQUEST_BODY_BYTES }),
+            this.uploadPostImage
+        );
         this.router.get('/list', verifyToken, this.getPostList);
         this.router.post(
             '/delete-multiple',

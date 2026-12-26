@@ -176,4 +176,21 @@ describe('Post Module Logic Tests', () => {
             );
         });
     });
+
+    describe('POST /admin-panel/post/image', () => {
+        test('Should accept base64 image payloads larger than 1 MB', async () => {
+            const largeBase64 = Buffer.alloc(1.5 * 1024 * 1024, 1).toString(
+                'base64'
+            );
+            const res = await request(app)
+                .post('/admin-panel/post/image')
+                .send({
+                    images: [`data:image/jpeg;base64,${largeBase64}`],
+                });
+
+            expect(res.status).toBe(200);
+            expect(res.body).toHaveProperty('image');
+            expect(res.body.images).toHaveLength(1);
+        });
+    });
 });
