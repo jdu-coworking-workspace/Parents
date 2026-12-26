@@ -1,6 +1,5 @@
 import { useFormatter, useTranslations } from "next-intl";
 import type { ZodErrorMap } from "zod";
-import { defaultErrorMap, ZodIssueCode, ZodParsedType } from "zod";
 
 // Replacer used when stringifying values that may include bigint
 const jsonStringifyReplacer = (_: string, value: unknown): unknown => {
@@ -42,6 +41,21 @@ const getKeyAndValues = (
   return { key: defaultKey, values: {} };
 };
 
+// Type name of the received value, matching the "types.*" translation keys
+const getInputType = (input: unknown): string => {
+  if (input === null) return "null";
+  if (Array.isArray(input)) return "array";
+  if (input instanceof Date) return "date";
+  if (input instanceof Map) return "map";
+  if (input instanceof Set) return "set";
+  if (typeof input === "number") {
+    if (Number.isNaN(input)) return "nan";
+    return Number.isInteger(input) ? "integer" : "float";
+  }
+
+  return typeof input;
+};
+
 export type MakeZodI18nMap = (option?: ZodI18nMapOption) => ZodErrorMap;
 
 // Relaxed translation function signature compatible with next-intl 't'
@@ -66,7 +80,7 @@ export const useMakeZodI18nMap: MakeZodI18nMap = (option) => {
   const translations = useTranslations(defaultNs);
   const format = useFormatter();
 
-  return (issue, ctx) => {
+  return (issue) => {
     const {
       t,
       ns,
@@ -90,217 +104,134 @@ export const useMakeZodI18nMap: MakeZodI18nMap = (option) => {
           : null,
     };
 
-    let message: string;
-    message = defaultErrorMap(issue, ctx).message;
+    // undefined means "use the default zod message"
+    let message: string | undefined;
 
+    const issuePath = issue.path ?? [];
     const path =
-      issue.path.length > 0 && !!handlePath
+      issuePath.length > 0 && !!handlePath
         ? {
             context: handlePath.context,
             path: t(
-              [handlePath.keyPrefix, issue.path.join(".")]
+              [handlePath.keyPrefix, issuePath.join(".")]
                 .filter(Boolean)
                 .join("."),
               {
-                defaultValue: issue.path.join("."),
+                defaultValue: issuePath.join("."),
               }
             ),
           }
         : {};
 
     switch (issue.code) {
-      case ZodIssueCode.invalid_type:
-        if (issue.received === ZodParsedType.undefined) {
-          message = t("errors.invalid_type_received_undefined", {
-            defaultValue: message,
-            ...path,
-          });
+      case "invalid_type": {
+        const expected = issue.expected === "int" ? "integer" : issue.expected;
+
+        if (issue.input === undefined) {
+          message = t("errors.invalid_type_received_undefined", { ...path });
+        } else if (expected === "date" && issue.input instanceof Date) {
+          message = t("errors.invalid_date", { ...path });
         } else {
+          const received = getInputType(issue.input);
           message = t("errors.invalid_type", {
-            expected: t(`types.${issue.expected}`, {
-              defaultValue: issue.expected,
-            }),
-            received: t(`types.${issue.received}`, {
-              defaultValue: issue.received,
-            }),
-            defaultValue: message,
+            expected: t(`types.${expected}`, { defaultValue: expected }),
+            received: t(`types.${received}`, { defaultValue: received }),
             ...path,
           });
         }
         break;
-      case ZodIssueCode.invalid_literal:
-        message = t("errors.invalid_literal", {
-          expected: JSON.stringify(issue.expected, jsonStringifyReplacer),
-          defaultValue: message,
-          ...path,
-        });
+      }
+      case "invalid_value":
+        if (issue.values.length === 1) {
+          message = t("errors.invalid_literal", {
+            expected: JSON.stringify(issue.values[0], jsonStringifyReplacer),
+            ...path,
+          });
+        } else {
+          message = t("errors.invalid_enum_value", {
+            options: format.list(issue.values.map(String), {
+              type: "disjunction",
+            }),
+            received: String(issue.input),
+            ...path,
+          });
+        }
         break;
-      case ZodIssueCode.unrecognized_keys:
+      case "unrecognized_keys":
         message = t("errors.unrecognized_keys", {
           keys: format.list(issue.keys, { type: "disjunction" }),
           count: issue.keys.length,
-          defaultValue: message,
           ...path,
         });
         break;
-      case ZodIssueCode.invalid_union:
-        message = t("errors.invalid_union", {
-          defaultValue: message,
-          ...path,
-        });
+      case "invalid_union":
+        message = t("errors.invalid_union", { ...path });
         break;
-      case ZodIssueCode.invalid_union_discriminator:
-        message = t("errors.invalid_union_discriminator", {
-          options: format.list(issue.options as string[], {
-            type: "disjunction",
-          }),
-          defaultValue: message,
-          ...path,
-        });
-        break;
-      case ZodIssueCode.invalid_enum_value:
-        message = t("errors.invalid_enum_value", {
-          options: format.list(issue.options as string[], {
-            type: "disjunction",
-          }),
-          received: issue.received,
-          defaultValue: message,
-          ...path,
-        });
-        break;
-      case ZodIssueCode.invalid_arguments:
-        message = t("errors.invalid_arguments", {
-          defaultValue: message,
-          ...path,
-        });
-        break;
-      case ZodIssueCode.invalid_return_type:
-        message = t("errors.invalid_return_type", {
-          defaultValue: message,
-          ...path,
-        });
-        break;
-      case ZodIssueCode.invalid_date:
-        message = t("errors.invalid_date", {
-          defaultValue: message,
-          ...path,
-        });
-        break;
-      case ZodIssueCode.invalid_string:
-        if (typeof issue.validation === "object") {
-          if ("startsWith" in issue.validation) {
-            message = t(`errors.invalid_string.startsWith`, {
-              startsWith: issue.validation.startsWith,
-              defaultValue: message,
-              ...path,
-            });
-          } else if ("endsWith" in issue.validation) {
-            message = t(`errors.invalid_string.endsWith`, {
-              endsWith: issue.validation.endsWith,
-              defaultValue: message,
-              ...path,
-            });
-          }
+      case "invalid_format":
+        if (issue.format === "starts_with") {
+          message = t("errors.invalid_string.startsWith", {
+            startsWith: String(issue.prefix),
+            ...path,
+          });
+        } else if (issue.format === "ends_with") {
+          message = t("errors.invalid_string.endsWith", {
+            endsWith: String(issue.suffix),
+            ...path,
+          });
         } else {
-          message = t(`errors.invalid_string.${issue.validation}`, {
-            validation: t(`validations.${issue.validation}`, {
-              defaultValue: issue.validation,
+          message = t(`errors.invalid_string.${issue.format}`, {
+            validation: t(`validations.${issue.format}`, {
+              defaultValue: issue.format,
             }),
-            defaultValue: message,
             ...path,
           });
         }
         break;
-      case ZodIssueCode.too_small:
-        const minimum =
-          issue.type === "date"
-            ? new Date(issue.minimum as number)
-            : issue.minimum;
-        message = t(
-          `errors.too_small.${issue.type}.${
-            issue.exact
-              ? "exact"
-              : issue.inclusive
-                ? "inclusive"
-                : "not_inclusive"
-          }`,
-          {
-            minimum:
-              minimum instanceof Date
-                ? format.dateTime(minimum, {
-                    year: "numeric",
-                    month: "short",
-                    day: "numeric",
-                  })
-                : minimum,
-            count: typeof minimum === "number" ? minimum : undefined,
-            defaultValue: message,
-            ...path,
-          }
-        );
+      case "too_small":
+      case "too_big": {
+        const type = issue.origin === "int" ? "number" : issue.origin;
+        const limit =
+          issue.code === "too_small" ? issue.minimum : issue.maximum;
+        const bound = type === "date" ? new Date(Number(limit)) : limit;
+        const kind = issue.exact
+          ? "exact"
+          : issue.inclusive
+            ? "inclusive"
+            : "not_inclusive";
+        const value =
+          bound instanceof Date
+            ? format.dateTime(bound, {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+              })
+            : bound;
+
+        message = t(`errors.${issue.code}.${type}.${kind}`, {
+          [issue.code === "too_small" ? "minimum" : "maximum"]: value,
+          count: typeof bound === "number" ? bound : undefined,
+          ...path,
+        });
         break;
-      case ZodIssueCode.too_big:
-        const maximum =
-          issue.type === "date"
-            ? new Date(issue.maximum as number)
-            : issue.maximum;
-        message = t(
-          `errors.too_big.${issue.type}.${
-            issue.exact
-              ? "exact"
-              : issue.inclusive
-                ? "inclusive"
-                : "not_inclusive"
-          }`,
-          {
-            maximum:
-              maximum instanceof Date
-                ? format.dateTime(maximum, {
-                    year: "numeric",
-                    month: "short",
-                    day: "numeric",
-                  })
-                : maximum,
-            count: typeof maximum === "number" ? maximum : undefined,
-            defaultValue: message,
-            ...path,
-          }
-        );
-        break;
-      case ZodIssueCode.custom:
+      }
+      case "custom": {
         const { key, values } = getKeyAndValues(
           issue.params?.i18n,
           ns + ".errors.custom"
         );
 
-        message = t(key, {
-          ...values,
-          defaultValue: message,
-          ...path,
-        });
+        message = t(key, { ...values, ...path });
         break;
-      case ZodIssueCode.invalid_intersection_types:
-        message = t("errors.invalid_intersection_types", {
-          defaultValue: message,
-          ...path,
-        });
-        break;
-      case ZodIssueCode.not_multiple_of:
+      }
+      case "not_multiple_of":
         message = t("errors.not_multiple_of", {
-          multipleOf: issue.multipleOf,
-          defaultValue: message,
-          ...path,
-        });
-        break;
-      case ZodIssueCode.not_finite:
-        message = t("errors.not_finite", {
-          defaultValue: message,
+          multipleOf: issue.divisor,
           ...path,
         });
         break;
       default:
     }
 
-    return { message };
+    return message === undefined ? undefined : { message };
   };
 };
