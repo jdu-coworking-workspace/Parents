@@ -70,7 +70,16 @@ class App {
             return next();
         });
 
-        this.app.use(express.json({ limit: '1mb' }));
+        const defaultJsonParser = express.json({ limit: '1mb' });
+        this.app.use((req, res, next) => {
+            if (
+                req.method === 'POST' &&
+                req.path.replace(/\/+$/, '') === '/admin-panel/post/image'
+            ) {
+                return next();
+            }
+            return defaultJsonParser(req, res, next);
+        });
         this.app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 
         // Keep probes in the global API rate limit while returning without DB access.

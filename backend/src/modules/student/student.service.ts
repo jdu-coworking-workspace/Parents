@@ -295,13 +295,25 @@ export class StudentService {
         }
 
         // Delete from Cognito first so the auth account does not remain orphaned.
-        await this.cognitoClient.delete(student.email);
+        // Students are registered in Cognito lazily on first login, so ignore 404.
+        if (student.email) {
+            try {
+                await this.cognitoClient.delete(student.email);
+            } catch (err: any) {
+                if (
+                    err?.status !== 404 &&
+                    err?.name !== 'UserNotFoundException'
+                ) {
+                    throw err;
+                }
+            }
+        }
 
         // Delete student and all relationships
         await studentRepository.delete(studentId, schoolId);
 
         return {
-            message: 'student_deleted',
+            message: 'studentDeleted',
         };
     }
 
