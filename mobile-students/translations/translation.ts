@@ -281,7 +281,7 @@ const translations = {
     detailedView: "Detailed View",
     contractFile: "Contract.pdf",
     temporaryPasswordIfRegistered:
-      "If the email is registered, a temporary password has been sent.",
+      "If the email is registered, sign-in instructions will be sent when needed.",
     settingsHeader: "Settings",
     registrationCodeSent:
       "If this phone number is registered, you will receive a verification code",
@@ -490,7 +490,7 @@ const translations = {
     detailedView: "詳細表示",
     contractFile: "契約書.pdf",
     temporaryPasswordIfRegistered:
-      "メールが登録されている場合、一時パスワードが送信されました。",
+      "メールアドレスが登録されている場合、必要に応じてログイン方法をご案内します。",
     settingsHeader: "設定",
     registrationCodeSent:
       "この電話番号が登録されている場合、確認コードが送信されます",
@@ -913,7 +913,7 @@ const translations = {
       "Google orqali kirish muvaffaqiyatsiz. Iltimos, qayta urinib ko'ring.",
     // new shared message key
     temporaryPasswordIfRegistered:
-      "Agar elektron pochta ro'yxatdan o'tgan bo'lsa, vaqtinchalik parol yuborildi.",
+      "Agar elektron pochta ro'yxatdan o'tgan bo'lsa, kerak bo'lganda kirish bo'yicha ko'rsatma yuboriladi.",
     settingsHeader: "Sozlamalar",
     registrationCodeSent:
       "Agar bu telefon raqami ro'yxatdan o'tgan bo'lsa, tasdiqlash kodi yuboriladi",
@@ -1239,7 +1239,7 @@ const translations = {
       "Вход через Google не удался. Пожалуйста, попробуйте снова.",
     // new shared message key
     temporaryPasswordIfRegistered:
-      "Если адрес электронной почты зарегистрирован, на него был отправлен временный пароль.",
+      "Если адрес электронной почты зарегистрирован, при необходимости будут отправлены инструкции для входа.",
     settingsHeader: "Настройки",
     registrationCodeSent:
       "Если этот номер телефона зарегистрирован, вы получите код подтверждения",
