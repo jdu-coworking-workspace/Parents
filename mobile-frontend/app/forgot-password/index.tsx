@@ -153,8 +153,13 @@ export default function ForgotPassword() {
       );
     } catch (error) {
       setIsLoading(false);
-      const errorMessage =
-        error instanceof Error
+      const isRateLimited =
+        (error as { status?: number })?.status === 429 ||
+        (error instanceof Error &&
+          error.message === 'too_many_otp_send_requests');
+      const errorMessage = isRateLimited
+        ? i18n[language].tooManyAttempts
+        : error instanceof Error
           ? error.message
           : 'Failed to send verification code';
       showErrorToast(errorMessage);

@@ -12,6 +12,7 @@ import { MockCognitoClient } from '../../../utils/mock-cognito-client';
 import { config } from '../../../config';
 import { ApiError } from '../../../errors/ApiError';
 import { createRateLimiter } from '../../../utils/rate-limiter';
+import { createOtpSendLimiter } from '../../../middlewares/otpSendLimiter';
 import {
     consumeLoginCode,
     consumeOAuthAttempt,
@@ -76,6 +77,18 @@ class MobileAuthModuleController implements IController {
         }
     );
 
+    private phoneOtpSendLimiter = createOtpSendLimiter({
+        scope: 'mobile-auth-phone-send',
+        identifierField: 'phone_number',
+        identifierType: 'phone',
+    });
+
+    private emailAuthMessageLimiter = createOtpSendLimiter({
+        scope: 'mobile-auth-email-send',
+        identifierField: 'email',
+        identifierType: 'email',
+    });
+
     constructor() {
         this.cognitoClient = config.USE_MOCK_COGNITO
             ? MockCognitoClient
@@ -88,7 +101,18 @@ class MobileAuthModuleController implements IController {
 
     initRoutes(): void {
         // Apply rate limiting to login
-        this.router.post('/login', this.loginLimiter, this.login);
+        this.router.post(
+            '/login',
+            this.loginLimiter,
+            (req, res, next) => {
+                if (req.body?.password) {
+                    next();
+                    return;
+                }
+                this.phoneOtpSendLimiter(req, res, next);
+            },
+            this.login
+        );
         this.router.get(
             '/student/google',
             this.authLimiter,
@@ -107,6 +131,7 @@ class MobileAuthModuleController implements IController {
         this.router.post(
             '/student/login-initiate',
             this.studentLoginInitiateLimiter,
+            this.emailAuthMessageLimiter,
             this.studentLoginInitiate
         );
         this.router.post(
@@ -142,6 +167,7 @@ class MobileAuthModuleController implements IController {
         this.router.post(
             '/student/forgot-password-initiate',
             this.forgotPasswordLimiter,
+            this.emailAuthMessageLimiter,
             this.studentForgotPasswordInitiate
         );
         this.router.post(
@@ -182,6 +208,7 @@ class MobileAuthModuleController implements IController {
         this.router.post(
             '/forgot-password-initiate',
             this.forgotPasswordLimiter,
+            this.phoneOtpSendLimiter,
             this.forgotPasswordInitiate
         );
         this.router.post(
@@ -498,6 +525,11 @@ class MobileAuthModuleController implements IController {
     ) => {
         try {
             const { phone_number } = req.body;
+            const genericResponse = {
+                message_key: 'registrationCodeSent',
+                message:
+                    'If this phone number is registered, you will receive a verification code',
+            };
 
             // Validate phone number
             if (!phone_number) {
@@ -519,15 +551,7 @@ class MobileAuthModuleController implements IController {
             );
 
             if (parents.length === 0) {
-                // For security, we still return success message even if user doesn't exist
-                return res
-                    .status(200)
-                    .json({
-                        message_key: 'registrationCodeSent',
-                        message:
-                            'If this phone number is registered, you will receive a verification code',
-                    })
-                    .end();
+                return res.status(200).json(genericResponse).end();
             }
 
             // Format phone number for Cognito (must have + prefix)
@@ -535,8 +559,8 @@ class MobileAuthModuleController implements IController {
                 ? phone_number
                 : `+${phone_number}`;
 
+            // Keep the public response identical for known and unknown numbers.
             try {
-                // First, try to verify the user's phone number if it's not verified
                 const verificationStatus =
                     await this.cognitoClient.checkUserVerificationStatus(
                         cognitoPhoneNumber
@@ -546,26 +570,19 @@ class MobileAuthModuleController implements IController {
                     await this.cognitoClient.verifyPhoneNumber(
                         cognitoPhoneNumber
                     );
-                } else {
-                    console.log('Phone already verified');
                 }
-            } catch {
-                throw new ApiError(
-                    400,
-                    'Phone number verification failed. Please contact support.'
+
+                await this.cognitoClient.forgotPassword(cognitoPhoneNumber);
+            } catch (e: any) {
+                console.warn(
+                    'Parent password recovery message delivery failed',
+                    {
+                        errorName: e?.name ?? 'unknown',
+                    }
                 );
             }
 
-            // Call Cognito forgot password (this will send SMS)
-            const result =
-                await this.cognitoClient.forgotPassword(cognitoPhoneNumber);
-
-            return res
-                .status(200)
-                .json({
-                    message: result.message,
-                })
-                .end();
+            return res.status(200).json(genericResponse).end();
         } catch (e: any) {
             // Handle specific Cognito errors
             if (e?.name === 'InvalidParameterException') {
@@ -1197,59 +1214,61 @@ class MobileAuthModuleController implements IController {
                 throw new ApiError(400, 'Email is required');
             }
 
+            const normalizedEmail = this.normalizeEmail(email);
+            const genericResponse = {
+                message_key: 'temporaryPasswordIfRegistered',
+                message:
+                    'If the email is registered, sign-in instructions will be sent when needed.',
+                show_temporary_password_message: true,
+            };
+
             const students = await DB.query(
                 `SELECT st.id, st.email
                 FROM Student AS st
                 WHERE st.email = :email
                 LIMIT 1`,
-                { email }
+                { email: normalizedEmail }
             );
 
+            // Do not expose whether an email belongs to a student account.
             if (students.length <= 0) {
-                throw new ApiError(
-                    404,
-                    'Email address not found in the system. Please contact your school administrator.'
-                );
+                return res.status(200).json(genericResponse).end();
             }
 
-            let showTemporaryPasswordMessage = false;
-
             try {
-                await this.studentCognitoClient.resendTemporaryPassword(email);
-                showTemporaryPasswordMessage = true;
+                await this.studentCognitoClient.resendTemporaryPassword(
+                    normalizedEmail
+                );
             } catch (e: any) {
                 if (e?.status === 404) {
-                    // User doesn't exist, register them
-                    const registeredStudent =
-                        await this.studentCognitoClient.register(
-                            email,
-                            email,
-                            ''
-                        );
+                    try {
+                        const registeredStudent =
+                            await this.studentCognitoClient.register(
+                                normalizedEmail,
+                                normalizedEmail,
+                                ''
+                            );
 
-                    await this.syncStudentCognitoSub(
-                        email,
-                        registeredStudent.sub_id
-                    );
-                    showTemporaryPasswordMessage = true;
-                } else if (e?.status === 400) {
-                    // User already activated (status is not FORCE_CHANGE_PASSWORD)
-                    // Return generic success message so they can proceed to login directly
-                } else {
-                    throw e;
+                        await this.syncStudentCognitoSub(
+                            normalizedEmail,
+                            registeredStudent.sub_id
+                        );
+                    } catch (registrationError: any) {
+                        console.warn(
+                            'Student sign-in message delivery failed',
+                            {
+                                errorName: registrationError?.name ?? 'unknown',
+                            }
+                        );
+                    }
+                } else if (e?.status !== 400) {
+                    console.warn('Student sign-in message delivery failed', {
+                        errorName: e?.name ?? 'unknown',
+                    });
                 }
             }
 
-            return res
-                .status(200)
-                .json({
-                    message_key: 'temporaryPasswordIfRegistered',
-                    message:
-                        'If the email is registered, a temporary password has been sent.',
-                    show_temporary_password_message:
-                        showTemporaryPasswordMessage,
-                })
-                .end();
+            return res.status(200).json(genericResponse).end();
         } catch (e: any) {
             if (e?.status) return next(new ApiError(e.status, e.message));
             return next(e);
@@ -1330,6 +1349,7 @@ class MobileAuthModuleController implements IController {
                 return res.status(200).json(genericResponse).end();
             }
 
+            // Keep delivery failures from revealing whether the email is registered.
             try {
                 const verificationStatus =
                     await this.studentCognitoClient.checkUserVerificationStatus(
@@ -1340,18 +1360,17 @@ class MobileAuthModuleController implements IController {
                     await this.studentCognitoClient.verifyEmail(
                         normalizedEmail
                     );
-                } else {
-                    console.log('Email already verified');
                 }
-            } catch {
-                throw new ApiError(
-                    400,
-                    'Email verification failed. Please contact support.',
-                    'emailVerificationFailed'
+
+                await this.studentCognitoClient.forgotPassword(normalizedEmail);
+            } catch (e: any) {
+                console.warn(
+                    'Student password recovery message delivery failed',
+                    {
+                        errorName: e?.name ?? 'unknown',
+                    }
                 );
             }
-
-            await this.studentCognitoClient.forgotPassword(normalizedEmail);
 
             return res.status(200).json(genericResponse).end();
         } catch (e: any) {

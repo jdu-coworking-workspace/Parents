@@ -47,6 +47,7 @@ const BACKEND_ERROR_KEY_BY_MESSAGE: Record<string, keyof TranslationKeys> = {
     "passwordRequirementsNotMet",
   "Too many requests. Please try again later": "tooManyAttempts",
   "Too many failed attempts. Please try again later": "tooManyAttempts",
+  too_many_otp_send_requests: "tooManyAttempts",
   "Email is not verified in the system. Please contact support.":
     "emailVerificationFailed",
   "Email verification failed. Please contact support.":
@@ -63,6 +64,10 @@ function resolveForgotPasswordErrorMessage(
     message_key?: string;
     responseData?: { code?: string; message_key?: string; error?: string };
   };
+
+  if (apiError?.status === 429) {
+    return t("tooManyAttempts");
+  }
 
   const keyCandidate =
     apiError?.code ||

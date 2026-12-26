@@ -4,6 +4,7 @@ import { ExtendedRequest } from '../../middlewares/auth';
 import { ApiError } from '../../errors/ApiError';
 import { config } from '../../config';
 import { createRateLimiter } from '../../utils/rate-limiter';
+import { createOtpSendLimiter } from '../../middlewares/otpSendLimiter';
 import {
     consumeOAuthAttempt,
     createOAuthAttempt,
@@ -72,6 +73,12 @@ export class AuthController {
         legacyHeaders: false,
     });
 
+    private adminForgotPasswordEmailLimiter = createOtpSendLimiter({
+        scope: 'admin-auth-email-send',
+        identifierField: 'email',
+        identifierType: 'email',
+    });
+
     constructor(private service: AuthService) {
         this.initRoutes();
     }
@@ -112,6 +119,7 @@ export class AuthController {
         this.router.post(
             '/forgot-password-initiate',
             this.adminAuthLimiter,
+            this.adminForgotPasswordEmailLimiter,
             this.forgotPasswordInitiate
         );
         this.router.post(

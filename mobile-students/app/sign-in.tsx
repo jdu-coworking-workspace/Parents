@@ -94,11 +94,16 @@ export default function SignInScreen() {
       setStep("password");
       setPassword("");
     } catch (e: any) {
-      // Check if it's a 404 error (email not found in system)
-      if (e?.status === 404) {
+      if (e?.status === 429 || e?.message === "too_many_otp_send_requests") {
+        setError(t("tooManyAttempts"));
+      } else if (e?.status === 404) {
         setError(t("emailNotFoundAdmin"));
       } else {
-        setError(e?.message || t("verifyEmailError"));
+        setError(
+          e?.code
+            ? t(e.code as any)
+            : e?.message || t("verifyEmailError"),
+        );
       }
     } finally {
       setIsLoading(false);
